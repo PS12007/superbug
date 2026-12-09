@@ -566,6 +566,24 @@ function drawMuller(w, h) {
 
 // ---------- inspector ----------
 function closeInspect() { $('inspect').classList.add('hidden'); hiLin = 0; drawChart(); }
+// a lineage plus every lineage descended from it
+function cladeOf(id) {
+  const kids = new Map();
+  for (const e of events) { if (!kids.has(e.parent)) kids.set(e.parent, []); kids.get(e.parent).push(e.id); }
+  const out = [id], stack = [id];
+  while (stack.length) for (const k of kids.get(stack.pop()) || []) { out.push(k); stack.push(k); }
+  return out;
+}
+function focusClade(id) {
+  hiLin = id;
+  const clade = cladeOf(id);
+  renderer.setHighlight(clade);
+  const pop = sim.stats?.linPop;
+  const alive = pop ? clade.reduce((a, k) => a + (k < pop.length ? pop[k] : 0), 0) : 0;
+  $('iClade').innerHTML = `Family of #${id}: <b>${clade.length}</b> lineage${clade.length > 1 ? 's' : ''} · <b>${fmtN(alive)}</b> cells alive`;
+  $('iAnc').querySelectorAll('li').forEach((li) => li.classList.toggle('on', +li.dataset.id === id));
+  drawChart();
+}
 $('inspClose').onclick = closeInspect;
 async function inspectAt(wx, wy) {
   const buf = await sim.readCells();
@@ -580,7 +598,6 @@ async function inspectAt(wx, wy) {
   const res = u[best * 8 + 4] & 255, lin = u[best * 8 + 5], fit = f[best * 8 + 6], len = f[best * 8 + 3];
   await syncEvents(); await syncEvents();
   const byId = new Map(events.map((e) => [e.id, e]));
-  hiLin = lin;
   $('iTitle').textContent = `Lineage #${lin}`;
   $('iTitle').style.color = css(res);
   $('iTol').textContent = fmtX(tolOf(res)) + ' MIC';
@@ -590,11 +607,13 @@ async function inspectAt(wx, wy) {
   let cur = byId.get(lin), guard = 0;
   while (cur && cur.parent !== 0 && guard++ < 40) { chain.push(cur); cur = byId.get(cur.parent); }
   const dayOf = (st) => (st * sim.params.dt / 24).toFixed(1);
-  const rows = chain.map((e) => `<li><i style="background:${css(e.res)}"></i>mutant #${e.id} · ${fmtX(tolOf(e.res))}<span>day ${dayOf(e.step)}</span></li>`);
-  rows.push(`<li><i style="background:${css(0)}"></i>founder${cur ? ' #' + cur.id : ''} · wild type<span>day ${cur ? dayOf(cur.step) : '0'}</span></li>`);
+  const rows = chain.map((e) => `<li data-id="${e.id}"><i style="background:${css(e.res)}"></i>mutant #${e.id} · ${fmtX(tolOf(e.res))}<span>day ${dayOf(e.step)}</span></li>`);
+  rows.push(`<li data-id="${cur ? cur.id : 0}"><i style="background:${css(0)}"></i>founder${cur ? ' #' + cur.id : ''} · wild type<span>day ${cur ? dayOf(cur.step) : '0'}</span></li>`);
   $('iGen').textContent = chain.length ? `${chain.length} resistance mutation${chain.length > 1 ? 's' : ''} from the founder` : 'unmutated founder strain';
   drawChart();
   $('iAnc').innerHTML = rows.join('');
+  $('iAnc').querySelectorAll('li').forEach((li) => li.onclick = () => { if (+li.dataset.id) focusClade(+li.dataset.id); });
+  focusClade(lin);
   $('inspect').classList.remove('hidden');
 }
 
@@ -704,7 +723,7 @@ function drawOverlay() {
   const off = (px) => -px / cam.scale; // world-y just outside the plate's top edge
   const lab = (x0, x1, text, hot) => {
     const [tx, ty] = toScreen((x0 + x1) / 2, off(rot ? 26 : 16));
-    if (tx < -50 || tx > W + 50 || ty < -50 || ty > H + 50) return;
+    if (tx < -50 || tx > W + 50 || ty < 64 || ty > H + 50) return; // never under the top UI
     octx.fillStyle = hot ? 'rgba(255,120,160,.9)' : 'rgba(180,200,215,.55)';
     octx.save(); octx.translate(tx, ty); octx.fillText(text, 0, 0); octx.restore();
     const [ax, ay] = toScreen(x0 + 3 / cam.scale, off(6.5)), [bx, by] = toScreen(x1 - 3 / cam.scale, off(6.5));
@@ -714,6 +733,7 @@ function drawOverlay() {
   for (const b of bands) lab(b.x0, b.x1, b.level ? `${b.level}×` : rot ? '0×' : 'no drug', b.level >= 100);
   for (const g of gradMarks) {
     const [tx, ty] = toScreen(g.x, off(rot ? 26 : 16));
+    if (ty < 64) continue;
     octx.fillStyle = 'rgba(255,120,160,.75)'; octx.fillText(`${g.level}×`, tx, ty);
     const [ax, ay] = toScreen(g.x, off(3)), [bx, by] = toScreen(g.x, off(8));
     octx.strokeStyle = 'rgba(255,120,160,.75)'; octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
@@ -795,6 +815,13 @@ function loop(now) {
   requestAnimationFrame(loop);
 }
 
+function a11y() {
+  document.querySelectorAll('button[data-tip]:not([aria-label])').forEach((b) => b.setAttribute('aria-label', b.dataset.tip));
+  document.querySelectorAll('button[title]:not([aria-label])').forEach((b) => b.setAttribute('aria-label', b.title));
+}
+new MutationObserver(a11y).observe(document.body, { childList: true, subtree: true });
+a11y();
+
 (async () => {
   try { await boot(); }
   catch (err) {
@@ -803,6 +830,12 @@ function loop(now) {
     return;
   }
   resize(); fit(true);
+  const DEF = { ...sim.params };
+  $('tuneReset').onclick = () => {
+    for (const k of ['mu', 'cost', 'swim', 'yieldK']) sim.params[k] = DEF[k];
+    for (const id of ['mu', 'cost', 'swim', 'yield']) { const el = $(id); el.value = { mu: Math.log10(DEF.mu), cost: DEF.cost, swim: DEF.swim, yield: 0.4 / DEF.yieldK }[id]; el.oninput(); }
+    for (const k of ['mu', 'cost', 'swim', 'yieldK']) sim.params[k] = DEF[k]; // exact values, not slider-rounded
+  };
   bindSlider('mu', () => Math.log10(sim.params.mu), (v) => { sim.params.mu = Math.pow(10, v); }, (v) => `1 in ${fmtN(Math.round(Math.pow(10, -v)))}`);
   bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
   bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));

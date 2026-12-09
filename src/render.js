@@ -37,11 +37,14 @@ export class Renderer {
         { binding: 2, resource: { buffer: sim.drug } },
       ],
     }));
+    // bitset of highlighted lineages (a clicked lineage + all its descendants)
+    this.hiBuf = device.createBuffer({ size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
     this.cellGroup = device.createBindGroup({
       layout: this.cellPipe.getBindGroupLayout(0),
       entries: [
         { binding: 0, resource: { buffer: this.vbuf } },
         { binding: 1, resource: { buffer: sim.cells } },
+        { binding: 2, resource: { buffer: this.hiBuf } },
       ],
     });
 
@@ -69,6 +72,12 @@ export class Renderer {
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.compBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.size = [0, 0];
+  }
+
+  setHighlight(ids) {
+    const bits = new Uint32Array(256);
+    for (const id of ids) if (id < 8192) bits[id >> 5] |= 1 << (id & 31);
+    this.device.queue.writeBuffer(this.hiBuf, 0, bits);
   }
 
   targets(w, h) {

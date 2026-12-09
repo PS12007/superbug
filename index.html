@@ -81,7 +81,8 @@
   <div class="irow"><span>Tolerates</span><b id="iTol">—</b></div>
   <div class="irow"><span>Growth fitness</span><b id="iFit">—</b></div>
   <div class="irow"><span>Length</span><b id="iLen">—</b></div>
-  <label class="anc">Ancestry</label>
+  <div class="iclade" id="iClade"></div>
+  <label class="anc">Ancestry <span class="hintS">· click to light up a family</span></label>
   <ol id="iAnc"></ol>
 </div>
 
@@ -120,6 +121,7 @@
   <div class="slider"><label>Swimming <b id="swimV"></b></label><input id="swim" type="range" min="0" max="12" step="0.5"></div>
   <div class="slider"><label>Food richness <b id="yieldV"></b></label><input id="yield" type="range" min="0.3" max="2.5" step="0.05"></div>
   <label class="check"><input type="checkbox" id="showField" checked> Show antibiotic bands</label>
+  <button id="tuneReset" class="linkBtn">Reset to defaults</button>
 </div>
 
 <section id="intro">

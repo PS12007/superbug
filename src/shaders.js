@@ -462,6 +462,7 @@ fn fsamp(w: vec2f) -> vec2f {
 export const CELLS = VIEW + /* wgsl */`
 struct Cell { pos: vec2f, ang: f32, len: f32, info: u32, lin: u32, fit: f32, grow: f32 };
 @group(0) @binding(1) var<storage, read> cells: array<Cell>;
+@group(0) @binding(2) var<storage, read> hi: array<u32>;
 
 struct O {
   @builtin(position) pos: vec4f,
@@ -500,7 +501,10 @@ struct O {
   var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (mix(0.13, 0.42, smoothstep(3.0, 0.9, v.scale)) + 0.5 * gro + 1.6 * gro * gro);
   if (v.mode == 1u) { col = base * (0.32 + 0.4 * gro + 1.3 * gro * gro); }
   if (v.hiLin != 0u) {
-    if (c.lin == v.hiLin) { col = max(base * 1.6, col * 2.0); } else { col *= 0.14; }
+    let inClade = c.lin < 8192u && ((hi[c.lin >> 5u] >> (c.lin & 31u)) & 1u) == 1u;
+    if (c.lin == v.hiLin) { col = max(base * 1.7, col * 2.2); }
+    else if (inClade) { col = max(base * 1.0, col * 1.6); }
+    else { col *= 0.12; }
   }
   if (((c.info >> 8u) & 0xffu) == 3u) {
     // dying cell: hot flash fading to ember
