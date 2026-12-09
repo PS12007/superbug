@@ -267,7 +267,9 @@ function buildTools() {
   }
 }
 function setTool(id) {
+  const refocus = document.activeElement?.closest?.('#tools') ? [...$('tools').children].indexOf(document.activeElement) : -1;
   tool = id; buildTools();
+  if (refocus >= 0) $('tools').children[refocus]?.focus(); // rebuilding the buttons would drop keyboard focus
   const o = $('toolOpts');
   if (id === 'look') { o.classList.add('hidden'); canvas.style.cursor = 'grab'; return; }
   canvas.style.cursor = 'none';
@@ -694,6 +696,8 @@ function paint() {
 
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
+  // keyboard users: Space/Enter activate the focused button instead of pausing
+  if (e.target.tagName === 'BUTTON' && (e.code === 'Space' || e.key === 'Enter')) return;
   if (e.code === 'Space') { e.preventDefault(); setPaused(!paused); }
   else if (e.key >= '1' && e.key <= '6') setTool(TOOLS[+e.key - 1].id);
   else if (e.key === 'r' || e.key === 'R') startExperiment(exp);
@@ -798,11 +802,12 @@ function toggleRec() {
 $('rec').onclick = toggleRec;
 
 // ---------- main loop ----------
+const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const perf = { t: 0, frames: 0, steps: 0 };
 let t0 = performance.now(), running = false, frameMs = 16, effSteps = 4, lastAdapt = 0;
 function loop(now) {
   const dt = Math.min((now - t0) / 1000, 0.1); t0 = now;
-  const k = 1 - Math.exp(-dt * 10);
+  const k = reduceMotion.matches ? 1 : 1 - Math.exp(-dt * 10);
   cam.cx += (cam.tx - cam.cx) * k; cam.cy += (cam.ty - cam.cy) * k; cam.scale *= Math.exp((Math.log(cam.ts) - Math.log(cam.scale)) * k);
   paint();
   // adaptive throttle: never let the sim drag the frame rate below ~40 fps
