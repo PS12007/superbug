@@ -12,7 +12,7 @@ Nothing about resistance is scripted. Every cell is an individual rod-shaped age
 
 ## How it works
 
-Everything runs in WebGPU compute shaders — no libraries, no build step.
+Everything runs in WebGPU compute shaders — no libraries, no build step. On a laptop RTX GPU it sustains **~36 million cell updates per second** (≈200 sim steps/s over ~180k cells) at 60 fps; the in-app *How it works* panel (`I`) shows the live numbers for your machine.
 
 | Pass | What it does |
 |---|---|

@@ -309,6 +309,9 @@ const soundUI = () => $('soundBtn').classList.toggle('muted', !sound.on);
 $('soundBtn').onclick = () => { sound.start(); sound.setOn(!sound.on); soundUI(); };
 soundUI();
 addEventListener('pointerdown', () => sound.start(), { once: true });
+const toggleAbout = () => $('about').classList.toggle('hidden');
+$('aboutBtn').onclick = toggleAbout;
+$('aboutClose').onclick = toggleAbout;
 $('helpBtn').onclick = () => $('help').classList.toggle('hidden');
 $('help').onclick = (e) => { if (e.target.id === 'help') $('help').classList.add('hidden'); };
 $('chAgain').onclick = () => startExperiment(exp);
@@ -677,6 +680,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('zen');
   else if (e.key === 'f' || e.key === 'F') { setFollow(false); fit(); }
   else if (e.key === 't' || e.key === 'T') setFollow(!follow);
+  else if (e.key === 'i' || e.key === 'I') toggleAbout();
   else if (e.key === 'm' || e.key === 'M') { sound.start(); sound.setOn(!sound.on); soundUI(); }
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
@@ -740,6 +744,7 @@ function toggleRec() {
 $('rec').onclick = toggleRec;
 
 // ---------- main loop ----------
+const perf = { t: 0, frames: 0, steps: 0 };
 let t0 = performance.now(), running = false, frameMs = 16, effSteps = 4, lastAdapt = 0;
 function loop(now) {
   const dt = Math.min((now - t0) / 1000, 0.1); t0 = now;
@@ -754,6 +759,17 @@ function loop(now) {
   $('clock').classList.toggle('limited', effSteps < speed && !paused);
   sim.frame(running && !paused ? effSteps : 0);
   $('day').textContent = `Day ${day().toFixed(1)}`;
+  // live perf numbers for the "how it works" drawer
+  perf.frames++; perf.steps += running && !paused ? effSteps : 0;
+  if (now - perf.t > 1000) {
+    if (!$('about').classList.contains('hidden')) {
+      const sec = (now - perf.t) / 1000, sps = perf.steps / sec;
+      $('pSteps').textContent = sps.toFixed(0);
+      $('pCells').textContent = fmtN(Math.round(sps * (sim.stats?.alive ?? 0)));
+      $('pFps').textContent = (perf.frames / sec).toFixed(0);
+    }
+    perf.t = now; perf.frames = 0; perf.steps = 0;
+  }
   renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot });
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
