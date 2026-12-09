@@ -472,7 +472,7 @@ struct O {
   // growing cells glow; starving interior dims
   // growing cells blaze (HDR -> bloom); the starving interior settles to a dim glow
   let gro = smoothstep(0.02, 0.7, c.grow);
-  var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (0.13 + 0.5 * gro + 1.6 * gro * gro);
+  var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (mix(0.13, 0.42, smoothstep(3.0, 0.9, v.scale)) + 0.5 * gro + 1.6 * gro * gro);
   if (v.hiLin != 0u && c.lin != v.hiLin) { col *= 0.18; }
   o.col = col;
   return o;
