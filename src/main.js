@@ -31,7 +31,7 @@ async function boot() {
   const format = navigator.gpu.getPreferredCanvasFormat();
   ctx.configure({ device, format, alphaMode: 'opaque' });
   const big = adapter.limits.maxStorageBufferBindingSize >= 32 * 1024 * 1024;
-  sim = new Sim(device, { W: 1600, H: 400, maxCells: big ? 1 << 19 : 1 << 18 });
+  sim = new Sim(device, { W: 1500, H: 500, maxCells: big ? 1 << 19 : 1 << 18 });
   renderer = new Renderer(device, ctx, format, sim);
   sim.onStats = onStats;
 }
@@ -452,7 +452,7 @@ function loop(now) {
   bindSlider('mu', () => Math.log10(sim.params.mu), (v) => { sim.params.mu = Math.pow(10, v); }, (v) => `1 in ${fmtN(Math.round(Math.pow(10, -v)))}`);
   bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
   bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));
-  bindSlider('yield', () => 0.32 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.32 / v; }, (v) => `${Math.round(v * 100)}%`);
+  bindSlider('yield', () => 0.36 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.36 / v; }, (v) => `${Math.round(v * 100)}%`);
   startExperiment(EXPERIMENTS[0]);
   running = true; // simulate behind the intro card so the plate is alive
   requestAnimationFrame(loop);

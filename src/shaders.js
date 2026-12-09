@@ -470,8 +470,9 @@ struct O {
     base = mix(vec3f(0.25, 0.3, 0.9), vec3f(1.0, 0.95, 0.6), clamp(c.grow, 0.0, 1.0));
   }
   // growing cells glow; starving interior dims
-  let vit = 0.30 + 0.70 * smoothstep(0.0, 0.6, c.grow);
-  var col = base * vit;
+  // growing cells blaze (HDR -> bloom); the starving interior settles to a dim glow
+  let gro = smoothstep(0.02, 0.7, c.grow);
+  var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (0.13 + 0.5 * gro + 1.6 * gro * gro);
   if (v.hiLin != 0u && c.lin != v.hiLin) { col *= 0.18; }
   o.col = col;
   return o;
@@ -490,5 +491,56 @@ struct O {
   let alpha = a * mix(1.0, 0.85, far);
   let c = i.col * mix(shade, 1.0, far);
   return vec4f(c * alpha, alpha);
+}
+`;
+
+export const POST = /* wgsl */`
+@group(0) @binding(0) var src: texture_2d<f32>;
+@group(0) @binding(1) var smp: sampler;
+@group(0) @binding(2) var<uniform> pu: vec4f;
+@group(0) @binding(3) var bloomTex: texture_2d<f32>;
+
+struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
+@vertex fn vs(@builtin(vertex_index) i: u32) -> O {
+  var o: O;
+  let p = vec2f(f32((i << 1u) & 2u), f32(i & 2u));
+  o.pos = vec4f(p * 2.0 - 1.0, 0.0, 1.0);
+  o.uv = vec2f(p.x, 1.0 - p.y);
+  return o;
+}
+fn pre(c: vec3f) -> vec3f {
+  let l = max(c.r, max(c.g, c.b));
+  let k = max(l - 0.55, 0.0);
+  return c * (k * k / (k + 0.25)) / max(l, 1e-4);
+}
+fn tap(uv: vec2f) -> vec3f {
+  let c = textureSampleLevel(src, smp, uv, 0.0).rgb;
+  if (pu.z > 0.5) { return pre(c); }
+  return c;
+}
+@fragment fn down(i: O) -> @location(0) vec4f {
+  let h = pu.xy;
+  var s = tap(i.uv) * 4.0;
+  s += tap(i.uv - h) + tap(i.uv + h) + tap(i.uv + vec2f(h.x, -h.y)) + tap(i.uv - vec2f(h.x, -h.y));
+  return vec4f(s / 8.0, 1.0);
+}
+@fragment fn up(i: O) -> @location(0) vec4f {
+  let h = pu.xy;
+  var s = tap(i.uv + vec2f(-h.x * 2.0, 0.0)) + tap(i.uv + vec2f(h.x * 2.0, 0.0));
+  s += tap(i.uv + vec2f(0.0, h.y * 2.0)) + tap(i.uv + vec2f(0.0, -h.y * 2.0));
+  s += (tap(i.uv + vec2f(-h.x, h.y)) + tap(i.uv + vec2f(h.x, h.y)) + tap(i.uv + vec2f(h.x, -h.y)) + tap(i.uv + vec2f(-h.x, -h.y))) * 2.0;
+  return vec4f(s / 12.0, 1.0);
+}
+@fragment fn composite(i: O) -> @location(0) vec4f {
+  let c = textureSampleLevel(src, smp, i.uv, 0.0).rgb;
+  let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
+  var col = c + b * pu.x;
+  // gentle filmic shoulder
+  col = col / (1.0 + col * 0.18) * 1.12;
+  let d = distance(i.uv, vec2f(0.5));
+  col *= 1.0 - smoothstep(0.45, 0.95, d) * 0.55;
+  let n = fract(sin(dot(i.pos.xy + pu.y * 61.0, vec2f(12.9898, 78.233))) * 43758.5453) - 0.5;
+  col += n * 0.012;
+  return vec4f(max(col, vec3f(0.0)), 1.0);
 }
 `;
