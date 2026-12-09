@@ -4,15 +4,8 @@ import { Recorder } from './recorder.js';
 import { Sound } from './audio.js';
 const sound = new Sound();
 
-// ---------- palette (mirrors resColor() in shaders.js) ----------
-const STOPS = [[0.80, 0.93, 1.00], [0.20, 0.95, 0.80], [0.70, 1.00, 0.25], [1.00, 0.72, 0.15], [1.00, 0.28, 0.45], [0.78, 0.35, 1.00]];
-export function resRGB(r) {
-  const s = Math.min(Math.max(r / 8, 0), 1) * 5;
-  const i = Math.min(Math.floor(s), 4), t = s - i;
-  const a = STOPS[i], b = STOPS[i + 1];
-  return a.map((v, k) => Math.round((v + (b[k] - v) * t) * 255));
-}
-const css = (r, a = 1) => { const [x, y, z] = resRGB(r); return `rgba(${x},${y},${z},${a})`; };
+import { resRGB, css } from './palette.js';
+import { drawChart as renderChart } from './charts.js';
 const tolOf = (res) => 0.5 * Math.pow(Math.sqrt(10), res);
 const fmtX = (v) => v >= 100 ? `${Math.round(v)}×` : v >= 10 ? `${v.toFixed(0)}×` : `${v.toFixed(1)}×`;
 const fmtN = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : n.toLocaleString();
@@ -504,94 +497,7 @@ document.querySelectorAll('#chartTabs button').forEach((b) => b.onclick = () => 
   drawChart();
 });
 
-const chart = $('chart'), cctx = chart.getContext('2d');
-function drawChart() {
-  const w = chart.clientWidth, h = chart.clientHeight;
-  if (chart.width !== w * DPR) { chart.width = w * DPR; chart.height = h * DPR; }
-  cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  cctx.clearRect(0, 0, w, h);
-  if (history.length < 2) return;
-  if (chartMode === 'muller') drawMuller(w, h); else drawStack(w, h);
-  cctx.strokeStyle = 'rgba(255,255,255,.08)';
-  cctx.beginPath(); cctx.moveTo(0, h - 0.5); cctx.lineTo(w, h - 0.5); cctx.stroke();
-}
-
-function drawStack(w, h) {
-  let max = 1;
-  for (const p of history) max = Math.max(max, p.res.reduce((a, b) => a + b, 0));
-  const n = history.length;
-  const X = (i) => (i / (n - 1)) * w;
-  const Y = (v) => h - (v / max) * (h - 4);
-  const acc = new Array(n).fill(0);
-  for (let r = 0; r < 10; r++) {
-    const lo = acc.slice();
-    for (let i = 0; i < n; i++) acc[i] += history[i].res[r];
-    if (!history.some((p) => p.res[r] > 0)) continue;
-    cctx.beginPath();
-    for (let i = 0; i < n; i++) cctx.lineTo(X(i), Y(acc[i]));
-    for (let i = n - 1; i >= 0; i--) cctx.lineTo(X(i), Y(lo[i]));
-    cctx.closePath();
-    cctx.fillStyle = css(r, 0.85);
-    cctx.fill();
-  }
-}
-
-// Muller plot: each mutant lineage is drawn nested inside the lineage it arose from,
-// its thickness = its share of the population over time.
-function drawMuller(w, h) {
-  const ev = new Map(events.map((e) => [e.id, e]));
-  const canon = (id) => { const e = ev.get(id); return !e || e.parent === 0 ? 0 : id; };
-  const peak = new Map();
-  for (const s of history) for (const [id, c] of s.pops) {
-    const k = canon(id), f = c / s.total;
-    if (k && f > (peak.get(k) || 0)) peak.set(k, f);
-  }
-  const visible = (id) => id === 0 || (peak.get(id) || 0) >= 0.004;
-  const memo = new Map();
-  const up = (id) => {
-    if (memo.has(id)) return memo.get(id);
-    let k = canon(id), g = 0;
-    while (k !== 0 && !visible(k) && g++ < 64) k = canon(ev.get(k).parent);
-    memo.set(id, k); return k;
-  };
-  const kids = new Map([[0, []]]);
-  for (const id of peak.keys()) if (visible(id)) kids.set(id, kids.get(id) || []);
-  for (const id of kids.keys()) if (id !== 0) { const p = up(ev.get(id).parent); (kids.get(p) || kids.get(0)).push(id); }
-  for (const c of kids.values()) c.sort((a, b) => a - b);
-  const n = history.length, X = (i) => (i / (n - 1)) * w;
-  const lo = new Map(), hi = new Map();
-  for (const id of kids.keys()) { lo.set(id, new Float32Array(n)); hi.set(id, new Float32Array(n)); }
-  history.forEach((s, i) => {
-    const own = new Map();
-    for (const [id, c] of s.pops) { const k = up(id); own.set(k, (own.get(k) || 0) + c); }
-    const tot = new Map();
-    const sum = (id) => { let t = own.get(id) || 0; for (const c of kids.get(id)) t += sum(c); tot.set(id, t); return t; };
-    const T = sum(0) || 1;
-    const lay = (id, a) => {
-      lo.get(id)[i] = a; hi.get(id)[i] = a + tot.get(id);
-      let y = a + (own.get(id) || 0) / 2;
-      for (const c of kids.get(id)) { lay(c, y); y += tot.get(c); }
-    };
-    lay(0, 0);
-    for (const id of kids.keys()) { lo.get(id)[i] /= T; hi.get(id)[i] /= T; }
-  });
-  const draw = (id) => {
-    const a = lo.get(id), b = hi.get(id);
-    const res = id === 0 ? 0 : ev.get(id).res;
-    cctx.beginPath();
-    for (let i = 0; i < n; i++) cctx.lineTo(X(i), h - b[i] * h);
-    for (let i = n - 1; i >= 0; i--) cctx.lineTo(X(i), h - a[i] * h);
-    cctx.closePath();
-    const [r, g, bl] = resRGB(res);
-    const j = id === 0 ? 1 : 0.78 + ((id * 2654435761) >>> 0) % 1000 / 1000 * 0.3;
-    cctx.fillStyle = `rgba(${Math.min(255, r * j) | 0},${Math.min(255, g * j) | 0},${Math.min(255, bl * j) | 0},${id === 0 ? 0.22 : 0.92})`;
-    cctx.fill();
-    if (id !== 0) { cctx.strokeStyle = 'rgba(5,8,12,.55)'; cctx.lineWidth = 0.6; cctx.stroke(); }
-    if (hiLin && up(hiLin) === id && id !== 0) { cctx.strokeStyle = '#fff'; cctx.lineWidth = 1.4; cctx.stroke(); }
-    for (const c of kids.get(id)) draw(c);
-  };
-  draw(0);
-}
+const drawChart = () => renderChart($('chart'), { history, events, hiLin, mode: chartMode, dpr: DPR });
 
 // ---------- inspector ----------
 function closeInspect() { $('inspect').classList.add('hidden'); hiLin = 0; drawChart(); }
