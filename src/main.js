@@ -119,13 +119,13 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = 
 function seed(x, y, r, n, res = 0) { sim.queue({ mode: 5, x, y, r, n, res }); }
 
 let exp = EXPERIMENTS[0];
-let hiLin = 0, events = [], evGen = 0;
+let hiLin = 0, events = [], evGen = 0, run = {};
 let history = [], lastSample = 0, maxResSeen = 0, bandsReached = new Set(), lastDeaths = 0;
 function startExperiment(e) {
   exp = e;
   gradMarks = [];
   e.setup();
-  storyKey = ''; history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
+  run = {}; storyKey = ''; history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
   $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
   closeInspect();
   renderExpMenu();
@@ -314,7 +314,7 @@ const soundUI = () => $('soundBtn').classList.toggle('muted', !sound.on);
 $('soundBtn').onclick = () => { sound.start(); sound.setOn(!sound.on); soundUI(); };
 soundUI();
 addEventListener('pointerdown', () => sound.start(), { once: true });
-const toggleAbout = () => $('about').classList.toggle('hidden');
+const toggleAbout = () => { renderRuns(); $('about').classList.toggle('hidden'); };
 $('aboutBtn').onclick = toggleAbout;
 $('aboutClose').onclick = toggleAbout;
 $('helpBtn').onclick = () => $('help').classList.toggle('hidden');
@@ -379,6 +379,30 @@ function setFollow(f) {
   if (f) { const h = hotspot(); if (h) flyTo(h.x, h.y, 3.2); } else fit();
 }
 
+// ---------- run log: is evolution repeatable? ----------
+function loadRuns() { try { return JSON.parse(localStorage.getItem('superbug.runs') || '[]'); } catch { return []; } }
+function finishRun() {
+  const runs = loadRuns();
+  runs.push({ ...run, mu: sim.params.mu, cost: sim.params.cost, at: Date.now() });
+  try { localStorage.setItem('superbug.runs', JSON.stringify(runs.slice(-30))); } catch {}
+  toast(`Run complete: <b>1000×</b> reached on day ${run[1000]}. The real experiment took about 11.`, '#c25aff', 'runDone');
+  renderRuns();
+}
+function renderRuns() {
+  const runs = loadRuns();
+  const el = $('runs');
+  if (!runs.length) { el.innerHTML = '<p class="dimP">Finish a MEGA-plate run (reach the 1000× band) and it will be logged here, so you can see how repeatable evolution is.</p>'; return; }
+  const max = Math.max(16, ...runs.map((r) => r[1000] || 0));
+  const rows = runs.slice(-8).map((r, i) => {
+    const marks = [1, 10, 100, 1000].map((lv) => r[lv] !== undefined ? `<i style="left:${r[lv] / max * 100}%;background:${css({ 1: 1, 10: 3, 100: 5, 1000: 7 }[lv])}" title="${lv}× on day ${r[lv]}"></i>` : '').join('');
+    return `<div class="run"><span>#${runs.length - Math.min(8, runs.length) + i + 1}</span><div class="track">${marks}<b style="left:${11 / max * 100}%"></b></div><em>${r[1000]}d</em></div>`;
+  }).join('');
+  const days = runs.map((r) => r[1000]).filter(Boolean);
+  const mean = days.reduce((a, b) => a + b, 0) / days.length;
+  const sd = Math.sqrt(days.reduce((a, b) => a + (b - mean) ** 2, 0) / days.length);
+  el.innerHTML = rows + `<p class="dimP">${days.length} run${days.length > 1 ? 's' : ''}: 1000× after <b>${mean.toFixed(1)} ± ${sd.toFixed(1)}</b> days. White tick = the real experiment (~11 days).</p>`;
+}
+
 // ---------- narrator (MEGA-plate only) ----------
 let storyOff = false, storyKey = '';
 $('storyClose').onclick = () => { storyOff = true; $('story').classList.add('hidden'); };
@@ -440,6 +464,10 @@ function onStats(s) {
       s.hist.forEach((c, k) => { const x = (k + 0.5) * bw; if (x > b.x0 && x < b.x1) n += c; });
       if (n > 1500) {
         bandsReached.add(i);
+        if (exp.id === 'mega' && run[b.level] === undefined) {
+          run[b.level] = +day().toFixed(1);
+          if (b.level === 1000) finishRun();
+        }
         if (!toastsFired.has('band' + b.level)) sound.swell();
         if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level, showLevel(0));
       }
