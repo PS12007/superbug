@@ -45,17 +45,24 @@ function resize() {
   W = innerWidth; H = innerHeight;
   for (const c of [canvas, overlay]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
 }
+let rot = false; // portrait phones: the plate runs top-to-bottom
+const toWorldDelta = (dx, dy) => (rot ? [dy / cam.scale, -dx / cam.scale] : [dx / cam.scale, dy / cam.scale]);
 function fit(instant = false) {
-  const top = W < 900 ? 90 : 120, bottom = 110, side = W < 900 ? 16 : 340;
-  const availW = W - side - 40, availH = H - top - bottom;
-  const s = Math.min(availW / sim.W, availH / sim.H);
-  cam.ts = s;
-  cam.tx = sim.W / 2 + (W < 900 ? 0 : 150) / s;
-  cam.ty = sim.H / 2 - (top - bottom) / 2 / s;
+  rot = H > W * 1.15 && W < 900;
+  const mobile = W < 700;
+  const top = mobile ? 200 : W < 900 ? 90 : 120, bottom = mobile ? 92 : 110, side = mobile || W < 900 ? 0 : 330;
+  const availW = W - side - (mobile ? 24 : 40), availH = H - top - bottom;
+  const s = rot ? Math.min(availW / sim.H, availH / sim.W) : Math.min(availW / sim.W, availH / sim.H);
+  const offX = -side / 2, offY = (top - bottom) / 2; // where the plate centre should sit, in px from screen centre
+  const q = rot ? [offY / s, -offX / s] : [offX / s, offY / s];
+  cam.ts = s; cam.tx = sim.W / 2 - q[0]; cam.ty = sim.H / 2 - q[1];
   if (instant) { cam.cx = cam.tx; cam.cy = cam.ty; cam.scale = cam.ts; }
 }
-const toWorld = (x, y) => [cam.cx + (x - W / 2) / cam.scale, cam.cy + (y - H / 2) / cam.scale];
-const toScreen = (x, y) => [(x - cam.cx) * cam.scale + W / 2, (y - cam.cy) * cam.scale + H / 2];
+const toWorld = (x, y) => { const d = toWorldDelta(x - W / 2, y - H / 2); return [cam.cx + d[0], cam.cy + d[1]]; };
+const toScreen = (x, y) => {
+  const q = [(x - cam.cx) * cam.scale, (y - cam.cy) * cam.scale];
+  return rot ? [-q[1] + W / 2, q[0] + H / 2] : [q[0] + W / 2, q[1] + H / 2];
+};
 
 // ---------- experiments ----------
 let bands = [];   // [{x0, x1, level}] for labels
@@ -230,7 +237,7 @@ function toast(html, color = '#5ff2d5', key) {
   el.className = 'toast';
   el.innerHTML = `<i style="color:${color}"></i><span>${html}</span>`;
   $('toasts').appendChild(el);
-  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  while ($('toasts').children.length > (innerWidth < 700 ? 1 : 3)) $('toasts').firstChild.remove();
   setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 5200);
 }
 
@@ -423,9 +430,21 @@ async function inspectAt(wx, wy) {
 
 // ---------- input ----------
 let drag = null, pointer = { x: -1, y: -1, in: false }, painting = false;
+const touches = new Map();
+let pinch = null;
 canvas.addEventListener('contextmenu', (e) => e.preventDefault());
 canvas.addEventListener('pointerdown', (e) => {
-  canvas.setPointerCapture(e.pointerId);
+  try { canvas.setPointerCapture(e.pointerId); } catch {}
+  touches.set(e.pointerId, [e.clientX, e.clientY]);
+  pointer = { x: e.clientX, y: e.clientY, in: true };
+  if (touches.size === 2) {
+    // second finger: switch to pinch-zoom, cancel any paint / pan
+    painting = false; drag = null;
+    const [p1, p2] = [...touches.values()];
+    const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+    pinch = { d: Math.hypot(p1[0] - p2[0], p1[1] - p2[1]), s: cam.ts, w: toWorld(...mid) };
+    return;
+  }
   const pan = tool === 'look' || e.button !== 0;
   drag = { x: e.clientX, y: e.clientY, cx: cam.tx, cy: cam.ty, moved: 0, pan };
   if (pan) canvas.style.cursor = 'grabbing';
@@ -433,24 +452,40 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 canvas.addEventListener('pointermove', (e) => {
   pointer = { x: e.clientX, y: e.clientY, in: true };
+  if (touches.has(e.pointerId)) touches.set(e.pointerId, [e.clientX, e.clientY]);
+  if (pinch && touches.size === 2) {
+    const [p1, p2] = [...touches.values()];
+    const mid = [(p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2];
+    const ns = Math.min(Math.max(pinch.s * Math.hypot(p1[0] - p2[0], p1[1] - p2[1]) / pinch.d, 0.15), 40);
+    cam.ts = cam.scale = ns;
+    const d = toWorldDelta(mid[0] - W / 2, mid[1] - H / 2);
+    cam.tx = cam.cx = pinch.w[0] - d[0]; cam.ty = cam.cy = pinch.w[1] - d[1];
+    return;
+  }
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
-  if (drag.pan) { cam.tx = drag.cx - dx / cam.scale; cam.ty = drag.cy - dy / cam.scale; cam.cx = cam.tx; cam.cy = cam.ty; }
+  if (drag.pan) { const d = toWorldDelta(dx, dy); cam.tx = drag.cx - d[0]; cam.ty = drag.cy - d[1]; cam.cx = cam.tx; cam.cy = cam.ty; }
 });
-canvas.addEventListener('pointerup', (e) => {
-  if (drag && drag.pan && drag.moved < 4 && tool === 'look' && e.button === 0) inspectAt(...toWorld(e.clientX, e.clientY));
+const endPointer = (e) => {
+  touches.delete(e.pointerId);
+  if (pinch) { if (touches.size === 0) pinch = null; drag = null; painting = false; return; }
+  if (e.type === 'pointerup' && drag && drag.pan && drag.moved < 6 && tool === 'look' && e.button === 0) inspectAt(...toWorld(e.clientX, e.clientY));
   drag = null; painting = false;
+  if (e.pointerType !== 'mouse') pointer.in = false;
   canvas.style.cursor = tool === 'look' ? 'grab' : 'none';
-});
-canvas.addEventListener('pointerleave', () => { pointer.in = false; });
+};
+canvas.addEventListener('pointerup', endPointer);
+canvas.addEventListener('pointercancel', endPointer);
+canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') pointer.in = false; });
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const k = Math.exp(-e.deltaY * 0.0015);
   const [wx, wy] = toWorld(e.clientX, e.clientY);
   const ns = Math.min(Math.max(cam.ts * k, 0.15), 40);
   cam.ts = ns;
-  cam.tx = wx - (e.clientX - W / 2) / ns; cam.ty = wy - (e.clientY - H / 2) / ns;
+  const d = rot ? [(e.clientY - H / 2) / ns, -(e.clientX - W / 2) / ns] : [(e.clientX - W / 2) / ns, (e.clientY - H / 2) / ns];
+  cam.tx = wx - d[0]; cam.ty = wy - d[1];
 }, { passive: false });
 let lastPaint = 0;
 function paint() {
@@ -461,10 +496,7 @@ function paint() {
   else if (tool === 'food') sim.queue({ mode: 3, x, y, r: brushR, amt: 1.2 });
   else if (tool === 'cut') sim.queue({ mode: 4, x, y, r: brushR * 0.5 });
   else if (tool === 'seed') { const now = performance.now(); if (now - lastPaint > 120) { lastPaint = now; seed(x, y, brushR * 0.4, Math.round(brushR * 2), seedRes); } }
-  if (tool !== 'seed') applyDrugCPU(tool, x, y);
 }
-// keep the CPU copy of the drug field roughly in sync for labels (not authoritative)
-function applyDrugCPU() {}
 
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'INPUT') return;
@@ -483,23 +515,24 @@ addEventListener('resize', () => { resize(); fit(); });
 function drawOverlay() {
   octx.setTransform(DPR, 0, 0, DPR, 0, 0);
   octx.clearRect(0, 0, W, H);
-  const [, topY] = toScreen(0, 0);
   octx.font = '500 11px "JetBrains Mono", monospace';
-  octx.textAlign = 'center';
+  octx.textAlign = 'center'; octx.textBaseline = 'middle';
+  const off = (px) => -px / cam.scale; // world-y just outside the plate's top edge
   const lab = (x0, x1, text, hot) => {
-    const [a] = toScreen(x0, 0), [b] = toScreen(x1, 0);
-    if (b < 0 || a > W) return;
-    const cx = (a + b) / 2;
+    const [tx, ty] = toScreen((x0 + x1) / 2, off(rot ? 26 : 16));
+    if (tx < -50 || tx > W + 50 || ty < -50 || ty > H + 50) return;
     octx.fillStyle = hot ? 'rgba(255,120,160,.9)' : 'rgba(180,200,215,.55)';
-    octx.fillText(text, cx, topY - 12);
+    octx.save(); octx.translate(tx, ty); octx.fillText(text, 0, 0); octx.restore();
+    const [ax, ay] = toScreen(x0 + 3 / cam.scale, off(6.5)), [bx, by] = toScreen(x1 - 3 / cam.scale, off(6.5));
     octx.strokeStyle = 'rgba(160,200,230,.18)';
-    octx.beginPath(); octx.moveTo(a + 3, topY - 6.5); octx.lineTo(b - 3, topY - 6.5); octx.stroke();
+    octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
   };
-  for (const b of bands) lab(b.x0, b.x1, b.level ? `${b.level}×` : 'no drug', b.level >= 100);
+  for (const b of bands) lab(b.x0, b.x1, b.level ? `${b.level}×` : rot ? '0×' : 'no drug', b.level >= 100);
   for (const g of gradMarks) {
-    const [x] = toScreen(g.x, 0);
-    octx.fillStyle = 'rgba(255,120,160,.75)'; octx.fillText(`${g.level}×`, x, topY - 12);
-    octx.fillRect(x - 0.5, topY - 7, 1, 5);
+    const [tx, ty] = toScreen(g.x, off(rot ? 26 : 16));
+    octx.fillStyle = 'rgba(255,120,160,.75)'; octx.fillText(`${g.level}×`, tx, ty);
+    const [ax, ay] = toScreen(g.x, off(3)), [bx, by] = toScreen(g.x, off(8));
+    octx.strokeStyle = 'rgba(255,120,160,.75)'; octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
   }
   if (tool !== 'look' && pointer.in) {
     const r = (tool === 'cut' ? brushR * 0.5 : tool === 'seed' ? brushR * 0.4 : brushR) * cam.scale;
@@ -541,7 +574,7 @@ function loop(now) {
   paint();
   sim.frame(running && !paused ? speed : 0);
   $('day').textContent = `Day ${day().toFixed(1)}`;
-  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin });
+  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot });
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
   if (snapReq) { snapReq = false; recorder.snapshot(caption()); }

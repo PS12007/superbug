@@ -108,7 +108,7 @@ export class Renderer {
     f[0] = view.cx; f[1] = view.cy; f[2] = view.w; f[3] = view.h;
     f[4] = view.scale; f[5] = view.time; u[6] = view.mode; u[7] = view.showField ? 1 : 0;
     f[8] = s.W; f[9] = s.H; u[10] = s.fW; u[11] = s.fH;
-    u[12] = view.hiLin || 0; f[13] = 1; f[14] = 0; f[15] = 0;
+    u[12] = view.hiLin || 0; f[13] = 1; f[14] = view.rot ? 1 : 0; f[15] = 0;
     dev.queue.writeBuffer(this.vbuf, 0, this.vdata);
     dev.queue.writeBuffer(this.compBuf, 0, new Float32Array([this.bloom, view.time, 0, 0]));
     const enc = dev.createCommandEncoder();
