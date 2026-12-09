@@ -279,3 +279,5 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; border-radi
 .track b { position: absolute; top: -2px; bottom: -2px; width: 2px; background: rgba(255,255,255,.7); border-radius: 1px; }
 .dimP { font-size: 12.5px !important; color: var(--dim) !important; }
 .dimP b { color: var(--text); font-family: var(--mono); }
+
+.linkRow { display: flex; justify-content: space-between; gap: 12px; }

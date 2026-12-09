@@ -74,6 +74,17 @@ python -m http.server 5180
 # open http://localhost:5180
 ```
 
+
+### Shareable setups
+
+The address bar always describes the current experiment, and **Settings → Copy link to this setup** copies it. Examples:
+
+- [`?exp=gradient&mu=0.006`](https://ps12007.github.io/superbug/?exp=gradient&mu=0.006): smooth gradient with 4× the mutation rate
+- [`?cost=0.3`](https://ps12007.github.io/superbug/?cost=0.3): MEGA-plate where resistance is expensive
+- [`?exp=challenge&level=4`](https://ps12007.github.io/superbug/?exp=challenge&level=4): jump straight to the Super-spreader level
+
+Keys: `exp` (mega, gradient, islands, open, challenge, blank), `level`, `mu`, `cost`, `swim`, `food`.
+
 ## Tests
 
 A headless smoke test drives a real browser with WebGPU and checks both the science and the UI: the colony grows, resistance evolves, lineages are logged, frame rate holds, the inspector traces a clicked cell, two thin 1000× walls win challenge level 1, and no shader or page errors occur.

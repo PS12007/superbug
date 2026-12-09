@@ -123,6 +123,7 @@ function startExperiment(e) {
   closeInspect();
   renderExpMenu();
   startChallenge(e.id === 'challenge');
+  syncURL();
 }
 
 // ---------- challenge mode ----------
@@ -328,7 +329,42 @@ function setPaused(p) { paused = p; document.body.classList.toggle('paused', p);
 function bindSlider(id, get, set, fmt) {
   const el = $(id), out = $(id + 'V');
   el.value = get(); out.textContent = fmt(get());
-  el.oninput = () => { set(+el.value); out.textContent = fmt(get()); };
+  el.oninput = () => { set(+el.value); out.textContent = fmt(get()); syncURL(); };
+}
+
+// ---------- shareable links: ?exp=gradient&mu=0.006&cost=0.2 ----------
+const URL_KEYS = { mu: 'mu', cost: 'cost', swim: 'swim', food: 'yieldK' };
+let urlDefaults = null;
+function syncURL() {
+  if (!urlDefaults) return;
+  const q = new URLSearchParams();
+  if (exp.id !== 'mega') q.set('exp', exp.id);
+  if (exp.id === 'challenge') q.set('level', chLevel + 1);
+  else for (const [k, p] of Object.entries(URL_KEYS)) {
+    const v = sim.params[p];
+    if (Math.abs(v - urlDefaults[p]) > 1e-9 * Math.max(1, Math.abs(v))) q.set(k, +(k === 'food' ? 0.4 / v : v).toPrecision(3));
+  }
+  const s = q.toString();
+  window.history.replaceState(null, '', location.pathname + (s ? '?' + s : ''));
+}
+function applyURL() {
+  const q = new URLSearchParams(location.search);
+  let any = false;
+  for (const [k, p] of Object.entries(URL_KEYS)) {
+    const v = parseFloat(q.get(k));
+    if (!Number.isFinite(v) || v <= 0) continue;
+    sim.params[p] = k === 'food' ? 0.4 / Math.min(Math.max(v, 0.3), 2.5) : k === 'mu' ? Math.min(Math.max(v, 1e-5), 0.05) : Math.min(v, k === 'cost' ? 0.6 : 20);
+    any = true;
+  }
+  const lv = parseInt(q.get('level'), 10);
+  if (lv >= 1 && lv <= CH_LEVELS.length) chLevel = lv - 1;
+  const e = EXPERIMENTS.find((x) => x.id === q.get('exp'));
+  return { exp: e, any: any || !!e };
+}
+async function copyLink() {
+  syncURL();
+  try { await navigator.clipboard.writeText(location.href); toast('Link copied: anyone who opens it gets <b>this exact setup</b>', '#5ff2d5'); }
+  catch { prompt('Copy this link:', location.href); }
 }
 
 // legend chips
@@ -791,17 +827,24 @@ a11y();
     for (const k of ['mu', 'cost', 'swim', 'yieldK']) sim.params[k] = DEF[k];
     for (const id of ['mu', 'cost', 'swim', 'yield']) { const el = $(id); el.value = { mu: Math.log10(DEF.mu), cost: DEF.cost, swim: DEF.swim, yield: 0.4 / DEF.yieldK }[id]; el.oninput(); }
     for (const k of ['mu', 'cost', 'swim', 'yieldK']) sim.params[k] = DEF[k]; // exact values, not slider-rounded
+    syncURL();
   };
   bindSlider('mu', () => Math.log10(sim.params.mu), (v) => { sim.params.mu = Math.pow(10, v); }, (v) => `1 in ${fmtN(Math.round(Math.pow(10, -v)))}`);
   bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
   bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));
   bindSlider('yield', () => 0.4 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.4 / v; }, (v) => `${Math.round(v * 100)}%`);
-  startExperiment(EXPERIMENTS[0]);
+  urlDefaults = { ...sim.params };
+  const shared = applyURL();
+  const exact = { ...sim.params };
+  for (const id of ['mu', 'cost', 'swim', 'yield']) { const el = $(id), p = exact[id === 'yield' ? 'yieldK' : id]; el.value = id === 'mu' ? Math.log10(p) : id === 'yield' ? 0.4 / p : p; el.oninput(); }
+  Object.assign(sim.params, exact); // sliders round; keep the linked values exact
+  startExperiment(shared.exp || EXPERIMENTS[0]);
   running = true; // simulate behind the intro card so the plate is alive
   requestAnimationFrame(loop);
   const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
   $('start').onclick = go;
   $('startCh').onclick = () => { chLevel = 0; go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
-  if (new URLSearchParams(location.search).has('go')) go();
+  if (new URLSearchParams(location.search).has('go') || shared.any) go();
+  $('copyLink').onclick = copyLink;
   window.superbug = { setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();
