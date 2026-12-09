@@ -366,13 +366,14 @@ struct V {
   center: vec2f, screen: vec2f,
   scale: f32, time: f32, mode: u32, showField: u32,
   W: f32, H: f32, fW: u32, fH: u32,
-  hiLin: u32, glow: f32, rot: f32, pad2: f32,
+  hiLin: u32, glow: f32, rot: f32, lensR: f32,
+  origin: vec2f, lensOn: f32, pad3: f32,
 };
 @group(0) @binding(0) var<uniform> v: V;
 fn toClip(w: vec2f) -> vec4f {
   var q = w - v.center;
   if (v.rot > 0.5) { q = vec2f(-q.y, q.x); }
-  let s = q * v.scale / (v.screen * 0.5);
+  let s = (q * v.scale + v.origin - v.screen * 0.5) / (v.screen * 0.5);
   return vec4f(s.x, -s.y, 0.0, 1.0);
 }
 fn hsv(h: f32, s: f32, val: f32) -> vec3f {
@@ -418,7 +419,8 @@ fn fsamp(w: vec2f) -> vec2f {
   return vec2f(n, d);
 }
 @fragment fn fs(@builtin(position) fc: vec4f) -> @location(0) vec4f {
-  var dq = (fc.xy - v.screen * 0.5) / v.scale;
+  if (v.lensOn > 0.5 && distance(fc.xy, v.origin) > v.lensR) { discard; }
+  var dq = (fc.xy - v.origin) / v.scale;
   if (v.rot > 0.5) { dq = vec2f(dq.y, -dq.x); }
   let w = v.center + dq;
   let px = 1.0 / v.scale;
@@ -515,6 +517,7 @@ struct O {
   return o;
 }
 @fragment fn fs(i: O) -> @location(0) vec4f {
+  if (v.lensOn > 0.5 && distance(i.pos.xy, v.origin) > v.lensR) { discard; }
   let qx = max(abs(i.local.x) - i.h, 0.0);
   let d = length(vec2f(qx, i.local.y)) - 0.5;
   let aa = max(i.pxw, 0.02);

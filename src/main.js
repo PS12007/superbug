@@ -327,6 +327,7 @@ $('chShare').onclick = async () => {
   try { await navigator.clipboard.writeText(text); toast('Copied to clipboard'); } catch { prompt('Copy this:', text); }
 };
 $('follow').onclick = () => setFollow(!follow);
+$('lensBtn').onclick = () => setLens(!lensOn);
 $('play').onclick = () => setPaused(!paused);
 function setPaused(p) { paused = p; document.body.classList.toggle('paused', p); }
 
@@ -706,6 +707,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'f' || e.key === 'F') { setFollow(false); fit(); }
   else if (e.key === 't' || e.key === 'T') setFollow(!follow);
   else if (e.key === 'i' || e.key === 'I') toggleAbout();
+  else if (e.key === 'z' || e.key === 'Z') setLens(!lensOn);
   else if (e.key === 'm' || e.key === 'M') { sound.start(); sound.setOn(!sound.on); soundUI(); }
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
@@ -713,6 +715,16 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'Escape') { closeInspect(); setTool('look'); $('help').classList.add('hidden'); }
 });
 addEventListener('resize', () => { resize(); fit(); });
+
+// ---------- microscope lens ----------
+let lensOn = false;
+const LENS_R = 130, LENS_ZOOM = 6;
+function lensView() {
+  if (!lensOn || !pointer.in) return null;
+  const [cx, cy] = toWorld(pointer.x, pointer.y);
+  return { cx, cy, zoom: LENS_ZOOM, x: pointer.x * DPR, y: pointer.y * DPR, r: LENS_R * DPR };
+}
+function setLens(on) { lensOn = on; $('lensBtn').classList.toggle('on', on); }
 
 // ---------- overlay: band labels, brush ----------
 function drawOverlay() {
@@ -737,6 +749,16 @@ function drawOverlay() {
     octx.fillStyle = 'rgba(255,120,160,.75)'; octx.fillText(`${g.level}×`, tx, ty);
     const [ax, ay] = toScreen(g.x, off(3)), [bx, by] = toScreen(g.x, off(8));
     octx.strokeStyle = 'rgba(255,120,160,.75)'; octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
+  }
+  if (lensOn && pointer.in) {
+    octx.save();
+    octx.beginPath(); octx.arc(pointer.x, pointer.y, LENS_R, 0, Math.PI * 2);
+    octx.lineWidth = 2; octx.strokeStyle = 'rgba(220,235,245,.55)'; octx.stroke();
+    octx.beginPath(); octx.arc(pointer.x, pointer.y, LENS_R + 5, 0, Math.PI * 2);
+    octx.lineWidth = 8; octx.strokeStyle = 'rgba(5,7,10,.55)'; octx.stroke();
+    octx.font = '500 11px "JetBrains Mono", monospace'; octx.fillStyle = 'rgba(220,235,245,.7)';
+    octx.fillText(`×${LENS_ZOOM}`, pointer.x + LENS_R * 0.72, pointer.y + LENS_R * 0.8);
+    octx.restore();
   }
   if (tool !== 'look' && pointer.in) {
     const r = (tool === 'cut' ? brushR * 0.5 : tool === 'seed' ? brushR * 0.4 : brushR) * cam.scale;
@@ -808,7 +830,7 @@ function loop(now) {
     }
     perf.t = now; perf.frames = 0; perf.steps = 0;
   }
-  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot });
+  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot, lens: lensView() });
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
   if (snapReq) { recorder.snapshot(snapReq === true ? caption() : snapReq, snapReq === true ? null : plateCrop()); snapReq = false; }

@@ -6,8 +6,9 @@ const LEVELS = 5;
 export class Renderer {
   constructor(device, ctx, format, sim) {
     this.device = device; this.ctx = ctx; this.sim = sim; this.format = format;
-    this.vbuf = device.createBuffer({ size: 64, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
-    this.vdata = new ArrayBuffer(64);
+    this.vbuf = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.vbuf2 = device.createBuffer({ size: 80, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST }); // lens view
+    this.vdata = new ArrayBuffer(80);
     this.vf = new Float32Array(this.vdata); this.vu = new Uint32Array(this.vdata);
     this.bloom = 0.9;
 
@@ -29,24 +30,28 @@ export class Renderer {
       fragment: { module: cMod, entryPoint: 'fs', targets: [{ format: HDR, blend: over }] },
       primitive: { topology: 'triangle-list' },
     });
-    this.bgGroups = [0, 1].map((k) => device.createBindGroup({
+    const bgg = (vb) => [0, 1].map((k) => device.createBindGroup({
       layout: this.bgPipe.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.vbuf } },
+        { binding: 0, resource: { buffer: vb } },
         { binding: 1, resource: { buffer: sim.nut[k] } },
         { binding: 2, resource: { buffer: sim.drug } },
       ],
     }));
+    this.bgGroups = bgg(this.vbuf);
+    this.bgGroups2 = bgg(this.vbuf2);
     // bitset of highlighted lineages (a clicked lineage + all its descendants)
     this.hiBuf = device.createBuffer({ size: 1024, usage: GPUBufferUsage.STORAGE | GPUBufferUsage.COPY_DST });
-    this.cellGroup = device.createBindGroup({
+    const cg = (vb) => device.createBindGroup({
       layout: this.cellPipe.getBindGroupLayout(0),
       entries: [
-        { binding: 0, resource: { buffer: this.vbuf } },
+        { binding: 0, resource: { buffer: vb } },
         { binding: 1, resource: { buffer: sim.cells } },
         { binding: 2, resource: { buffer: this.hiBuf } },
       ],
     });
+    this.cellGroup = cg(this.vbuf);
+    this.cellGroup2 = cg(this.vbuf2);
 
     // ---- bloom (dual-filter down/up chain) + composite ----
     const pMod = device.createShaderModule({ code: POST, label: 'post' });
@@ -118,7 +123,14 @@ export class Renderer {
     f[4] = view.scale; f[5] = view.time; u[6] = view.mode; u[7] = view.showField ? 1 : 0;
     f[8] = s.W; f[9] = s.H; u[10] = s.fW; u[11] = s.fH;
     u[12] = view.hiLin || 0; f[13] = 1; f[14] = view.rot ? 1 : 0; f[15] = 0;
+    f[16] = view.w / 2; f[17] = view.h / 2; f[18] = 0; f[19] = 0;
     dev.queue.writeBuffer(this.vbuf, 0, this.vdata);
+    const L = view.lens;
+    if (L) {
+      f[0] = L.cx; f[1] = L.cy; f[4] = view.scale * L.zoom;
+      f[15] = L.r; f[16] = L.x; f[17] = L.y; f[18] = 1;
+      dev.queue.writeBuffer(this.vbuf2, 0, this.vdata);
+    }
     dev.queue.writeBuffer(this.compBuf, 0, new Float32Array([this.bloom, view.time, 0, 0]));
     const enc = dev.createCommandEncoder();
     let pass = enc.beginRenderPass({
@@ -132,6 +144,10 @@ export class Renderer {
       pass.setPipeline(this.cellPipe);
       pass.setBindGroup(0, this.cellGroup);
       pass.draw(6, Math.min(s.maxCells, Math.ceil(n * 1.1) + 8192));
+    }
+    if (L) {
+      pass.setPipeline(this.bgPipe); pass.setBindGroup(0, this.bgGroups2[s.parity]); pass.draw(3);
+      if (n > 0) { pass.setPipeline(this.cellPipe); pass.setBindGroup(0, this.cellGroup2); pass.draw(6, Math.min(s.maxCells, Math.ceil(n * 1.1) + 8192)); }
     }
     pass.end();
     const blit = (pipe, group, target, load = 'clear') => {
