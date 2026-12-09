@@ -151,6 +151,11 @@ function startChallenge(on) {
 }
 function updateChallenge() {
   if (!ch) return;
+  if (!ch.bestShown) {
+    ch.bestShown = true;
+    let best = null; try { best = JSON.parse(localStorage.getItem('superbug.best') || 'null'); } catch {}
+    $('chGoal').textContent = best ? `best: ${best.used.toFixed(0)}% used` : 'keep them off both ends';
+  }
   $('chFill').style.width = Math.max(0, ch.left / CH.budget * 100) + '%';
   $('chLeft').textContent = Math.max(0, ch.left).toFixed(0) + '%';
   $('chDay').textContent = `Day ${Math.min(day(), CH.days).toFixed(1)} / ${CH.days}`;
@@ -172,6 +177,11 @@ function endChallenge(won, why) {
   if (s) for (let r = 15; r >= 0; r--) if (s.res[r] >= 25) { top = r; break; }
   $('chWhy').innerHTML = why;
   $('chStats').innerHTML = `<div><b>${day().toFixed(1)}</b><span>days</span></div><div><b>${used.toFixed(0)}%</b><span>antibiotic used</span></div><div><b style="color:${css(top)}">${fmtX(tolOf(top))}</b><span>top resistance</span></div>`;
+  // personal best: contained with the least antibiotic
+  let best = null; try { best = JSON.parse(localStorage.getItem('superbug.best') || 'null'); } catch {}
+  const isBest = won && (!best || used < best.used);
+  if (isBest) { best = { used, day: +day().toFixed(1) }; try { localStorage.setItem('superbug.best', JSON.stringify(best)); } catch {} }
+  $('chBest').innerHTML = isBest ? '<b>New personal best</b>' : best ? `Your best: contained using <b>${best.used.toFixed(0)}%</b>` : 'Contain it to set a personal best';
   ch.result = `${won ? 'I contained' : 'I could not contain'} the superbug in ${day().toFixed(1)} days using ${used.toFixed(0)}% of my antibiotic. Resistance reached ${fmtX(tolOf(top))} the lethal dose.`;
   $('chEnd').classList.remove('hidden');
 }
@@ -273,6 +283,8 @@ document.addEventListener('pointerdown', (e) => {
   for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
+$('helpBtn').onclick = () => $('help').classList.toggle('hidden');
+$('help').onclick = (e) => { if (e.target.id === 'help') $('help').classList.add('hidden'); };
 $('chAgain').onclick = () => startExperiment(exp);
 $('chShare').onclick = async () => {
   const text = `${ch?.result ?? ''} Try it: ${location.origin + location.pathname}`;
@@ -636,7 +648,8 @@ addEventListener('keydown', (e) => {
   else if (e.key === 't' || e.key === 'T') setFollow(!follow);
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
-  else if (e.key === 'Escape') { closeInspect(); setTool('look'); }
+  else if (e.key === '?' || e.key === '/') $('help').classList.toggle('hidden');
+  else if (e.key === 'Escape') { closeInspect(); setTool('look'); $('help').classList.add('hidden'); }
 });
 addEventListener('resize', () => { resize(); fit(); });
 
@@ -733,6 +746,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
   $('start').onclick = go;
+  $('startCh').onclick = () => { go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
   if (new URLSearchParams(location.search).has('go')) go();
   window.superbug = { sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();
