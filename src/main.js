@@ -100,7 +100,7 @@ const EXPERIMENTS = [
   },
   {
     id: 'open', name: 'Open plate', desc: 'No antibiotic at all. One drop of bacteria in the middle. Watch the colony race outward as food runs out behind it.',
-    setup() { bands = []; sim.reset(); seed(sim.W / 2, sim.H / 2, 10, 300); },
+    setup() { bands = []; sim.reset({ food: 0.6 }); seed(sim.W / 2, sim.H / 2, 10, 300); },
   },
   {
     id: 'challenge', name: 'Challenge: contain it', desc: 'Four outbreaks, each harder than the last. A limited supply of antibiotic. Keep them off both ends of the plate for 20 days.',
@@ -772,7 +772,7 @@ function loop(now) {
   bindSlider('mu', () => Math.log10(sim.params.mu), (v) => { sim.params.mu = Math.pow(10, v); }, (v) => `1 in ${fmtN(Math.round(Math.pow(10, -v)))}`);
   bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
   bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));
-  bindSlider('yield', () => 0.36 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.36 / v; }, (v) => `${Math.round(v * 100)}%`);
+  bindSlider('yield', () => 0.4 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.4 / v; }, (v) => `${Math.round(v * 100)}%`);
   startExperiment(EXPERIMENTS[0]);
   running = true; // simulate behind the intro card so the plate is alive
   requestAnimationFrame(loop);

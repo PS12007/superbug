@@ -440,9 +440,10 @@ fn fsamp(w: vec2f) -> vec2f {
       let dc = mix(vec3f(0.07, 0.025, 0.06), vec3f(0.26, 0.03, 0.11), lv);
       agar = mix(agar, dc, smoothstep(0.0, 0.05, lv) * (0.45 + 0.4 * lv));
       // thin hairline where the dose changes
-      let e = fsamp(w + vec2f(px * 1.5, 0.0)).y - fsamp(w - vec2f(px * 1.5, 0.0)).y;
-      let e2 = fsamp(w + vec2f(0.0, px * 1.5)).y - fsamp(w - vec2f(0.0, px * 1.5)).y;
-      let edge = step(0.5, abs(e) + abs(e2));
+      // on a log scale, so smooth gradients don't light up; only real dose steps do
+      let e = log2(1.0 + fsamp(w + vec2f(px * 1.5, 0.0)).y) - log2(1.0 + fsamp(w - vec2f(px * 1.5, 0.0)).y);
+      let e2 = log2(1.0 + fsamp(w + vec2f(0.0, px * 1.5)).y) - log2(1.0 + fsamp(w - vec2f(0.0, px * 1.5)).y);
+      let edge = smoothstep(0.35, 0.9, abs(e) + abs(e2));
       agar += vec3f(0.30, 0.12, 0.20) * edge * 0.35;
     }
     // fine agar grain

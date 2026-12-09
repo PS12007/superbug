@@ -2,7 +2,7 @@ import { SIM, BIN, CAP, FIELD, MISC_HDR, EV_CAP, LIN_CAP, M } from './shaders.js
 
 export const DEFAULTS = {
   dt: 0.05, mu: 0.0015, growth: 1.0, swim: 6.0, cost: 0.10, kN: 0.15,
-  diff: 0.2, yieldK: 0.36, kill: 2.0, divLen: 3.4, chemo: 0.85, tumble: 1.2, dDiff: 0,
+  diff: 0.2, yieldK: 0.4, kill: 2.0, divLen: 3.4, chemo: 0.85, tumble: 1.2, dDiff: 0,
 };
 
 // MEGA-plate band levels (multiples of the wild-type MIC), outside -> centre -> outside
