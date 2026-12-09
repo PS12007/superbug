@@ -103,13 +103,8 @@ const EXPERIMENTS = [
     setup() { bands = []; sim.reset(); seed(sim.W / 2, sim.H / 2, 10, 300); },
   },
   {
-    id: 'challenge', name: 'Challenge: contain it', desc: 'An outbreak in the middle of the plate. You have a limited supply of antibiotic. Stop it reaching either end for 20 days.',
-    setup() {
-      bands = []; sim.reset();
-      seed(sim.W / 2, sim.H / 2, 12, 260);
-      // real infections carry standing variation: a few partly-resistant cells
-      seed(sim.W / 2 - 6, sim.H / 2 + 4, 4, 12, 2); seed(sim.W / 2 + 6, sim.H / 2 - 4, 4, 12, 2);
-    },
+    id: 'challenge', name: 'Challenge: contain it', desc: 'Four outbreaks, each harder than the last. A limited supply of antibiotic. Keep them off both ends of the plate for 20 days.',
+    setup() { bands = []; sim.reset(); CH_LEVELS[chLevel].seed(); },
   },
   {
     id: 'blank', name: 'Blank plate', desc: 'Empty agar. Paint your own antibiotic maze, seed bacteria, and see if they escape.',
@@ -138,27 +133,50 @@ function startExperiment(e) {
 }
 
 // ---------- challenge mode ----------
-const CH = { budget: 100, days: 20 };
-let ch = null, muBefore = 0;
+const CH = { days: 20 };
+// real infections carry standing variation: each outbreak starts with a few partly-resistant cells
+const outbreak = (x, y, n = 260, res = 2, k = 12) => {
+  seed(x, y, 12, n);
+  seed(x - 6, y + 4, 4, k, res); seed(x + 6, y - 4, 4, k, res);
+};
+const CH_LEVELS = [
+  { name: 'Outbreak', budget: 100, mu: 0.004, brief: 'One outbreak in the middle of the plate.', seed: () => outbreak(sim.W / 2, sim.H / 2) },
+  { name: 'Two fronts', budget: 80, mu: 0.004, brief: 'Two outbreaks, closer to the edges. Less antibiotic. Move fast.', seed: () => { outbreak(sim.W * 0.3, sim.H * 0.35, 160); outbreak(sim.W * 0.7, sim.H * 0.65, 160); } },
+  { name: 'Pre-resistant', budget: 100, mu: 0.004, brief: 'This strain already shrugs off 50× doses. Anything weak just trains it.', seed: () => outbreak(sim.W / 2, sim.H / 2, 200, 4, 30) },
+  { name: 'Super-spreader', budget: 60, mu: 0.006, swim: 10, brief: 'Fast swimmers, high mutation rate, and only 60% of the usual supply.', seed: () => outbreak(sim.W / 2, sim.H / 2, 220, 3, 16) },
+];
+let chLevel = 0;
+let ch = null, saved = null;
 const DOSE_COST = { 1: 1, 10: 2, 100: 4, 1000: 8 };
+const bestKey = () => 'superbug.best.' + chLevel;
+const readBest = () => { try { return JSON.parse(localStorage.getItem(bestKey()) || 'null'); } catch { return null; } };
 function startChallenge(on) {
   document.body.classList.toggle('challenge', on);
   $('chEnd').classList.add('hidden');
   setPaused(false);
-  if (on && !ch) { muBefore = sim.params.mu; sim.params.mu = Math.max(sim.params.mu, 0.004); }
-  if (!on && ch && muBefore) { sim.params.mu = muBefore; muBefore = 0; }
-  ch = on ? { left: CH.budget, over: false, last: null, used: { 1: 0, 10: 0, 100: 0, 1000: 0 } } : null;
-  if (on) { setTool('drug'); drugLevel = 100; setTool('drug'); setPaused(false); toast('Paint antibiotic to stop the outbreak reaching either end of the plate', '#ff4a7a'); }
+  if (saved) { Object.assign(sim.params, saved); saved = null; }
+  const L = CH_LEVELS[chLevel];
+  if (on) {
+    saved = { mu: sim.params.mu, swim: sim.params.swim };
+    sim.params.mu = Math.max(sim.params.mu, L.mu);
+    if (L.swim) sim.params.swim = L.swim;
+  }
+  ch = on ? { left: L.budget, budget: L.budget, over: false, last: null } : null;
+  if (on) {
+    setTool('drug'); drugLevel = 100; setTool('drug');
+    $('chLevel').textContent = `Level ${chLevel + 1} · ${L.name}`;
+    toast(L.brief, '#ff4a7a');
+  }
   updateChallenge();
 }
 function updateChallenge() {
   if (!ch) return;
   if (!ch.bestShown) {
     ch.bestShown = true;
-    let best = null; try { best = JSON.parse(localStorage.getItem('superbug.best') || 'null'); } catch {}
+    const best = readBest();
     $('chGoal').textContent = best ? `best: ${best.used.toFixed(0)}% used` : 'keep them off both ends';
   }
-  $('chFill').style.width = Math.max(0, ch.left / CH.budget * 100) + '%';
+  $('chFill').style.width = Math.max(0, ch.left / 100 * 100) + '%';
   $('chLeft').textContent = Math.max(0, ch.left).toFixed(0) + '%';
   $('chDay').textContent = `Day ${Math.min(day(), CH.days).toFixed(1)} / ${CH.days}`;
 }
@@ -172,7 +190,7 @@ function challengeCost(x, y) {
 function endChallenge(won, why) {
   if (!ch || ch.over) return;
   ch.over = true; setPaused(true);
-  const used = 100 - Math.max(0, ch.left);
+  const used = ch.budget - Math.max(0, ch.left);
   $('chTitle').textContent = won ? 'Contained.' : 'It escaped.';
   $('chTitle').style.color = won ? 'var(--cyan)' : 'var(--accent)';
   let top = 0; const s = sim.stats;
@@ -180,11 +198,13 @@ function endChallenge(won, why) {
   $('chWhy').innerHTML = why;
   $('chStats').innerHTML = `<div><b>${day().toFixed(1)}</b><span>days</span></div><div><b>${used.toFixed(0)}%</b><span>antibiotic used</span></div><div><b style="color:${css(top)}">${fmtX(tolOf(top))}</b><span>top resistance</span></div>`;
   // personal best: contained with the least antibiotic
-  let best = null; try { best = JSON.parse(localStorage.getItem('superbug.best') || 'null'); } catch {}
+  let best = readBest();
   const isBest = won && (!best || used < best.used);
-  if (isBest) { best = { used, day: +day().toFixed(1) }; try { localStorage.setItem('superbug.best', JSON.stringify(best)); } catch {} }
+  if (isBest) { best = { used, day: +day().toFixed(1) }; try { localStorage.setItem(bestKey(), JSON.stringify(best)); } catch {} }
   $('chBest').innerHTML = isBest ? '<b>New personal best</b>' : best ? `Your best: contained using <b>${best.used.toFixed(0)}%</b>` : 'Contain it to set a personal best';
-  ch.result = `${won ? 'I contained' : 'I could not contain'} the superbug in ${day().toFixed(1)} days using ${used.toFixed(0)}% of my antibiotic. Resistance reached ${fmtX(tolOf(top))} the lethal dose.`;
+  $('chNext').classList.toggle('hidden', !won || chLevel >= CH_LEVELS.length - 1);
+  $('chKicker').textContent = `Challenge · level ${chLevel + 1} of ${CH_LEVELS.length}`;
+  ch.result = `Superbug level ${chLevel + 1} (${CH_LEVELS[chLevel].name}): ${won ? 'I contained' : 'I could not contain'} the superbug in ${day().toFixed(1)} days using ${used.toFixed(0)}% of my antibiotic. Resistance reached ${fmtX(tolOf(top))} the lethal dose.`;
   $('chEnd').classList.remove('hidden');
 }
 function checkChallenge(s) {
@@ -292,6 +312,7 @@ addEventListener('pointerdown', () => sound.start(), { once: true });
 $('helpBtn').onclick = () => $('help').classList.toggle('hidden');
 $('help').onclick = (e) => { if (e.target.id === 'help') $('help').classList.add('hidden'); };
 $('chAgain').onclick = () => startExperiment(exp);
+$('chNext').onclick = () => { chLevel = Math.min(chLevel + 1, CH_LEVELS.length - 1); startExperiment(exp); };
 $('chShare').onclick = async () => {
   const text = `${ch?.result ?? ''} Try it: ${location.origin + location.pathname}`;
   try { await navigator.clipboard.writeText(text); toast('Copied to clipboard'); } catch { prompt('Copy this:', text); }
@@ -317,6 +338,7 @@ legend();
 // ---------- toasts ----------
 const toastsFired = new Set();
 function toast(html, color = '#5ff2d5', key, onShow) {
+  if (ch && key) return; // keep the plate clear during the challenge
   if (key) { if (toastsFired.has(key)) return; toastsFired.add(key); }
   const el = document.createElement('div');
   el.className = 'toast' + (onShow ? ' link' : '');
@@ -756,7 +778,7 @@ function loop(now) {
   requestAnimationFrame(loop);
   const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
   $('start').onclick = go;
-  $('startCh').onclick = () => { go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
+  $('startCh').onclick = () => { chLevel = 0; go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
   if (new URLSearchParams(location.search).has('go')) go();
-  window.superbug = { sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
+  window.superbug = { setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();

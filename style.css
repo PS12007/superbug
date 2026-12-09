@@ -237,3 +237,6 @@ kbd { font-family: var(--mono); font-size: 11.5px; padding: 2px 7px; border-radi
 #soundBtn .x { display: none; }
 #soundBtn.muted .x { display: block; }
 #soundBtn.muted .w { display: none; }
+
+.dimL { color: var(--dim); font-size: 11px; }
+#chNext + #chAgain { background: rgba(255,255,255,.07); color: var(--text); }

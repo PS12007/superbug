@@ -49,6 +49,8 @@ Two things fall out that match the evolutionary intuition:
 
 ## Challenge: contain it
 
+Four levels: **Outbreak**, **Two fronts** (less antibiotic, closer to the edges), **Pre-resistant** (the strain already tolerates 50×) and **Super-spreader** (fast swimmers, high mutation rate, 60% supply). Personal bests are saved per level.
+
 An outbreak starts mid-plate, carrying a few partly resistant cells (as real infections do). You get a limited antibiotic supply (cost = painted area × dose) and must keep the bacteria off both ends of the plate for 20 days.
 
 Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply), while two cheaper, wider **10×** walls are breached on **day 6.9** by a lineage that evolved up to **158×** resistance in the walls' soft edges. Weak doses don't just fail; they *train* the bug.
