@@ -119,7 +119,7 @@ function startExperiment(e) {
   exp = e;
   gradMarks = [];
   e.setup();
-  history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
+  storyKey = ''; history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
   $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
   closeInspect();
   renderExpMenu();
@@ -264,6 +264,30 @@ function setFollow(f) {
   if (f) { const h = hotspot(); if (h) flyTo(h.x, h.y, 3.2); } else fit();
 }
 
+// ---------- narrator (MEGA-plate only) ----------
+let storyOff = false, storyKey = '';
+$('storyClose').onclick = () => { storyOff = true; $('story').classList.add('hidden'); };
+function narrate() {
+  const el = $('story');
+  if (storyOff || exp.id !== 'mega') { el.classList.add('hidden'); return; }
+  const inv = (lv) => bands.some((b, i) => b.level === lv && bandsReached.has(i));
+  const d = day().toFixed(1);
+  let k, t;
+  if (inv(1000)) { k = 'done'; t = `By day <b>${d}</b> the colony lives in <b>1000×</b> the dose that killed its ancestors. Nobody designed that: it came from random mutations plus a lot of death. Click a cell to trace how it got here.`; }
+  else if (inv(100)) { k = '100'; t = `Inside the 100× band. One last wall: <b>1000×</b>. Fitness costs pile up with every mutation, so the front grows slower and slower. Watch for <b>compensatory</b> mutants that grow faster again.`; }
+  else if (maxResSeen >= 5) { k = 'r5'; t = `A cell now tolerates <b>158×</b>, enough for the 100× band. Its descendants are about to pour in. Hit <b>Follow</b> to ride along.`; }
+  else if (inv(10)) { k = '10'; t = `The 10× band has fallen. Notice that the most resistant cells are <b>at the front</b>, not behind it. Resistance only pays where the drug is, and that's where the food is too.`; }
+  else if (inv(1)) { k = '1'; t = `They're through the first wall. Each 10× step takes <b>two</b> more mutations, each with a growth cost. The colony stalls at the 10× edge again, waiting.`; }
+  else if (maxResSeen >= 1) { k = 'r1'; t = `A mutant appeared that survives the 1× dose. Its offspring will push into the band while everyone else dies there. Switch the colour to <b>Lineage</b> to see families.`; }
+  else if ((sim.stats?.alive ?? 0) > 60000) { k = 'wall'; t = `The colony has hit the first antibiotic stripe and <b>stopped</b>. Every normal cell that swims in dies. Thousands divide at the edge every minute; each division is a lottery ticket for a mutation.`; }
+  else { k = 'start'; t = `Bacteria start at both ends of a plate of agar. Ahead of them: stripes of antibiotic at <b>1×, 10×, 100×, 1000×</b> the lethal dose. They swim toward food and eat as they go.`; }
+  if (k === storyKey) return;
+  storyKey = k;
+  el.style.top = Math.round($('stats').getBoundingClientRect().bottom + 12) + 'px';
+  el.classList.remove('hidden'); el.classList.add('fade');
+  setTimeout(() => { $('storyText').innerHTML = t; el.classList.remove('fade'); }, storyKey === k && $('storyText').innerHTML ? 350 : 0);
+}
+
 // ---------- stats ----------
 const day = () => (sim.steps * sim.params.dt) / 24;
 function onStats(s) {
@@ -304,6 +328,7 @@ function onStats(s) {
       }
     });
   }
+  narrate();
   if (sim.steps - lastSample >= 24) {
     lastSample = sim.steps;
     const pops = new Map();
