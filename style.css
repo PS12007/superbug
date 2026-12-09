@@ -189,3 +189,6 @@ body.zen #stats, body.zen #dock, body.zen #brand { opacity: 0; pointer-events: n
 #recT { font-family: var(--mono); font-size: 12px; }
 #rec:not(.on) #recT { display: none; }
 @keyframes blink { 50% { opacity: .2; } }
+
+#clock .lim { display: none; color: #ffb547; }
+#clock.limited .lim { display: inline; }

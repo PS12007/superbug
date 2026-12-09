@@ -596,13 +596,19 @@ function toggleRec() {
 $('rec').onclick = toggleRec;
 
 // ---------- main loop ----------
-let t0 = performance.now(), running = false;
+let t0 = performance.now(), running = false, frameMs = 16, effSteps = 4, lastAdapt = 0;
 function loop(now) {
   const dt = Math.min((now - t0) / 1000, 0.1); t0 = now;
   const k = 1 - Math.exp(-dt * 10);
   cam.cx += (cam.tx - cam.cx) * k; cam.cy += (cam.ty - cam.cy) * k; cam.scale *= Math.exp((Math.log(cam.ts) - Math.log(cam.scale)) * k);
   paint();
-  sim.frame(running && !paused ? speed : 0);
+  // adaptive throttle: never let the sim drag the frame rate below ~40 fps
+  frameMs = frameMs * 0.9 + dt * 1000 * 0.1;
+  if (effSteps > speed) effSteps = speed;
+  if (frameMs > 25 && effSteps > 1 && now - lastAdapt > 250) { effSteps = Math.max(1, Math.floor(effSteps * 0.75)); lastAdapt = now; }
+  else if (frameMs < 19 && effSteps < speed && now - lastAdapt > 400) { effSteps++; lastAdapt = now; }
+  $('clock').classList.toggle('limited', effSteps < speed && !paused);
+  sim.frame(running && !paused ? effSteps : 0);
   $('day').textContent = `Day ${day().toFixed(1)}`;
   renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot });
   drawOverlay();
