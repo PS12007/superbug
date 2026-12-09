@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Superbug — watch bacteria evolve antibiotic resistance</title>
+<meta name="description" content="Half a million bacteria evolving antibiotic resistance live on your GPU. A WebGPU recreation of Harvard's MEGA-plate experiment.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="style.css">
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='5' y='11' width='22' height='10' rx='5' fill='%23ff4a7a'/></svg>">
+</head>
+<body>
+<canvas id="gl"></canvas>
+<canvas id="overlay"></canvas>
+
+<header id="brand">
+  <div class="logo">
+    <svg viewBox="0 0 40 40" aria-hidden="true"><rect x="4" y="13" width="22" height="10" rx="5" class="r1"/><rect x="15" y="19" width="22" height="10" rx="5" class="r2" transform="rotate(-25 26 24)"/></svg>
+    <div>
+      <h1>SUPERBUG</h1>
+      <p>antibiotic resistance, evolving live</p>
+    </div>
+  </div>
+  <div id="clock"><span id="day">Day 0.0</span><span class="sep">·</span><span id="pop">0 cells</span></div>
+</header>
+
+<aside id="stats">
+  <div class="stat big">
+    <label>Highest resistance</label>
+    <div id="maxres" class="val">—</div>
+    <small id="maxresSub">wild type</small>
+  </div>
+  <div class="grid2">
+    <div class="stat"><label>Alive</label><div id="sAlive" class="val">0</div></div>
+    <div class="stat"><label>Growing</label><div id="sGrow" class="val">0</div></div>
+    <div class="stat"><label>Mutant lineages</label><div id="sLin" class="val">0</div></div>
+    <div class="stat"><label>Deaths / step</label><div id="sDeath" class="val">0</div></div>
+  </div>
+  <div class="chart">
+    <div class="chartHead"><label>Population by resistance</label><span id="legend"></span></div>
+    <canvas id="chart"></canvas>
+  </div>
+</aside>
+
+<div id="toasts"></div>
+
+<div id="inspect" class="hidden">
+  <button class="x" id="inspClose" aria-label="Close">×</button>
+  <label>Cell</label>
+  <h3 id="iTitle">Lineage #1</h3>
+  <div class="irow"><span>Tolerates</span><b id="iTol">—</b></div>
+  <div class="irow"><span>Growth fitness</span><b id="iFit">—</b></div>
+  <div class="irow"><span>Length</span><b id="iLen">—</b></div>
+  <label class="anc">Ancestry</label>
+  <ol id="iAnc"></ol>
+</div>
+
+<nav id="dock">
+  <div class="group">
+    <button id="play" class="icon big" title="Pause (Space)"><svg viewBox="0 0 24 24"><path class="pause" d="M8 5v14M16 5v14"/><path class="playI" d="M7 4.5v15l12-7.5z"/></svg></button>
+    <div class="seg" id="speed"></div>
+  </div>
+  <div class="divider"></div>
+  <div class="group" id="tools"></div>
+  <div class="divider"></div>
+  <div class="group">
+    <div class="seg" id="colorMode"></div>
+  </div>
+  <div class="divider"></div>
+  <div class="group">
+    <button id="expBtn" class="pill">Experiment <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    <button id="tuneBtn" class="icon" title="Evolution settings"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
+    <button id="reset" class="icon" title="Restart (R)"><svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.5-5.8"/><path d="M4 4v5h5"/></svg></button>
+  </div>
+</nav>
+
+<div id="toolOpts" class="pop hidden"></div>
+
+<div id="expMenu" class="pop hidden"></div>
+
+<div id="tune" class="pop hidden">
+  <div class="slider"><label>Mutation rate <b id="muV"></b></label><input id="mu" type="range" min="-4.5" max="-1.5" step="0.05"></div>
+  <div class="slider"><label>Cost of resistance <b id="costV"></b></label><input id="cost" type="range" min="0" max="0.35" step="0.01"></div>
+  <div class="slider"><label>Swimming <b id="swimV"></b></label><input id="swim" type="range" min="0" max="12" step="0.5"></div>
+  <div class="slider"><label>Food richness <b id="yieldV"></b></label><input id="yield" type="range" min="0.3" max="2.5" step="0.05"></div>
+  <label class="check"><input type="checkbox" id="showField" checked> Show antibiotic bands</label>
+</div>
+
+<section id="intro">
+  <div class="card">
+    <div class="kicker">A WebGPU recreation of the MEGA-plate experiment</div>
+    <h2>Watch bacteria <em>outsmart</em> antibiotics.</h2>
+    <p>In 2016, Harvard scientists grew <i>E.&nbsp;coli</i> on a 2-foot plate with stripes of ever-stronger antibiotic, up to 1000× the lethal dose. In 11 days, the bacteria evolved their way through every stripe.</p>
+    <p>Here every one of up to <b>half a million</b> cells is simulated individually on your GPU: it swims, eats, grows, divides, mutates and dies. Resistance is not programmed in. It has to evolve.</p>
+    <div class="legendRow" id="introLegend"></div>
+    <button id="start" class="cta">Start the experiment</button>
+    <div class="hint">Scroll to zoom · drag to pan · paint antibiotic and see what survives</div>
+  </div>
+</section>
+
+<section id="nogpu" class="hidden">
+  <div class="card">
+    <h2>This needs WebGPU</h2>
+    <p>Superbug simulates hundreds of thousands of cells on your graphics card using WebGPU. Open it in a recent Chrome or Edge on desktop (or Safari 26+).</p>
+    <p class="err" id="gpuErr"></p>
+  </div>
+</section>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>

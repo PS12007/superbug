@@ -1,0 +1,463 @@
+import { Sim, MEGA_BANDS } from './sim.js';
+import { Renderer } from './render.js';
+
+// ---------- palette (mirrors resColor() in shaders.js) ----------
+const STOPS = [[0.80, 0.93, 1.00], [0.20, 0.95, 0.80], [0.70, 1.00, 0.25], [1.00, 0.72, 0.15], [1.00, 0.28, 0.45], [0.78, 0.35, 1.00]];
+export function resRGB(r) {
+  const s = Math.min(Math.max(r / 8, 0), 1) * 5;
+  const i = Math.min(Math.floor(s), 4), t = s - i;
+  const a = STOPS[i], b = STOPS[i + 1];
+  return a.map((v, k) => Math.round((v + (b[k] - v) * t) * 255));
+}
+const css = (r, a = 1) => { const [x, y, z] = resRGB(r); return `rgba(${x},${y},${z},${a})`; };
+const tolOf = (res) => 0.5 * Math.pow(Math.sqrt(10), res);
+const fmtX = (v) => v >= 100 ? `${Math.round(v)}×` : v >= 10 ? `${v.toFixed(0)}×` : `${v.toFixed(1)}×`;
+const fmtN = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : n.toLocaleString();
+const $ = (id) => document.getElementById(id);
+
+// ---------- boot ----------
+const canvas = $('gl'), overlay = $('overlay'), octx = overlay.getContext('2d');
+let device, ctx, sim, renderer;
+
+async function boot() {
+  if (!navigator.gpu) throw new Error('navigator.gpu is not available in this browser.');
+  const adapter = await navigator.gpu.requestAdapter({ powerPreference: 'high-performance' });
+  if (!adapter) throw new Error('No WebGPU adapter found.');
+  device = await adapter.requestDevice({
+    requiredLimits: { maxStorageBufferBindingSize: Math.min(adapter.limits.maxStorageBufferBindingSize, 256 * 1024 * 1024) },
+  });
+  device.lost.then((i) => console.warn('device lost', i));
+  ctx = canvas.getContext('webgpu');
+  const format = navigator.gpu.getPreferredCanvasFormat();
+  ctx.configure({ device, format, alphaMode: 'opaque' });
+  const big = adapter.limits.maxStorageBufferBindingSize >= 32 * 1024 * 1024;
+  sim = new Sim(device, { W: 1600, H: 400, maxCells: big ? 1 << 19 : 1 << 18 });
+  renderer = new Renderer(device, ctx, format, sim);
+  sim.onStats = onStats;
+}
+
+// ---------- camera ----------
+const cam = { cx: 800, cy: 200, scale: 1, tx: 800, ty: 200, ts: 1 };
+let W = 0, H = 0, DPR = 1;
+function resize() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  for (const c of [canvas, overlay]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
+}
+function fit(instant = false) {
+  const top = W < 900 ? 90 : 120, bottom = 110, side = W < 900 ? 16 : 340;
+  const availW = W - side - 40, availH = H - top - bottom;
+  const s = Math.min(availW / sim.W, availH / sim.H);
+  cam.ts = s;
+  cam.tx = sim.W / 2 + (W < 900 ? 0 : 150) / s;
+  cam.ty = sim.H / 2 - (top - bottom) / 2 / s;
+  if (instant) { cam.cx = cam.tx; cam.cy = cam.ty; cam.scale = cam.ts; }
+}
+const toWorld = (x, y) => [cam.cx + (x - W / 2) / cam.scale, cam.cy + (y - H / 2) / cam.scale];
+const toScreen = (x, y) => [(x - cam.cx) * cam.scale + W / 2, (y - cam.cy) * cam.scale + H / 2];
+
+// ---------- experiments ----------
+let bands = [];   // [{x0, x1, level}] for labels
+const EXPERIMENTS = [
+  {
+    id: 'mega', name: 'MEGA-plate', desc: 'The 2016 Harvard experiment: nine stripes, 0× → 1000× the lethal dose → 0×. Bacteria start at both ends.',
+    setup() {
+      const n = MEGA_BANDS.length, bw = sim.W / n;
+      bands = MEGA_BANDS.map((level, i) => ({ x0: i * bw, x1: (i + 1) * bw, level }));
+      sim.reset({ drug: sim.drugFrom((x) => MEGA_BANDS[Math.min(n - 1, Math.floor(x / bw))]) });
+      for (let y = 14; y < sim.H - 8; y += 22) { seed(8, y, 9, 70); seed(sim.W - 8, y, 9, 70); }
+    },
+  },
+  {
+    id: 'gradient', name: 'Smooth gradient', desc: 'Antibiotic rises smoothly from 0× to 1000× across the plate. Watch a staircase of mutants climb it.',
+    setup() {
+      bands = [];
+      sim.reset({ drug: sim.drugFrom((x) => { const t = Math.max(0, (x - 120) / (sim.W - 160)); return t <= 0 ? 0 : Math.pow(10, t * 3.1) - 1; }) });
+      for (let y = 14; y < sim.H - 8; y += 22) seed(8, y, 9, 70);
+      gradLabels();
+    },
+  },
+  {
+    id: 'islands', name: 'Drug islands', desc: 'Scattered pools of strong antibiotic. Sensitive cells flow around them, resistant ones carve through.',
+    setup() {
+      bands = [];
+      const rng = mulberry(7);
+      const blobs = Array.from({ length: 26 }, () => ({ x: 160 + rng() * (sim.W - 220), y: 20 + rng() * (sim.H - 40), r: 25 + rng() * 55, v: [10, 30, 100, 1000][Math.floor(rng() * 4)] }));
+      sim.reset({ drug: sim.drugFrom((x, y) => { let d = 0; for (const b of blobs) if ((x - b.x) ** 2 + (y - b.y) ** 2 < b.r * b.r) d = Math.max(d, b.v); return d; }) });
+      for (let y = 14; y < sim.H - 8; y += 22) seed(8, y, 9, 70);
+    },
+  },
+  {
+    id: 'open', name: 'Open plate', desc: 'No antibiotic at all. One drop of bacteria in the middle. Watch the colony race outward as food runs out behind it.',
+    setup() { bands = []; sim.reset(); seed(sim.W / 2, sim.H / 2, 10, 300); },
+  },
+  {
+    id: 'blank', name: 'Blank plate', desc: 'Empty agar. Paint your own antibiotic maze, seed bacteria, and see if they escape.',
+    setup() { bands = []; sim.reset(); },
+  },
+];
+let gradMarks = [];
+function gradLabels() {
+  gradMarks = [1, 10, 100, 1000].map((lv) => ({ x: 120 + (Math.log10(lv + 1) / 3.1) * (sim.W - 160), level: lv }));
+}
+function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = Math.imul(a ^ (a >>> 15), 1 | a); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; }; }
+function seed(x, y, r, n, res = 0) { sim.queue({ mode: 5, x, y, r, n, res }); }
+
+let exp = EXPERIMENTS[0];
+let history = [], lastSample = 0, maxResSeen = 0, bandsReached = new Set(), lastDeaths = 0;
+function startExperiment(e) {
+  exp = e;
+  gradMarks = [];
+  e.setup();
+  history = []; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
+  $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
+  closeInspect();
+  renderExpMenu();
+}
+
+// ---------- UI construction ----------
+const SPEEDS = [1, 2, 4, 8, 16];
+let speed = 4, paused = false;
+function seg(el, items, cur, on) {
+  el.innerHTML = '';
+  for (const it of items) {
+    const b = document.createElement('button');
+    b.textContent = it.label; if (it.tip) b.dataset.tip = it.tip;
+    if (it.value === cur) b.classList.add('on');
+    b.onclick = () => { [...el.children].forEach((c) => c.classList.remove('on')); b.classList.add('on'); on(it.value); };
+    el.appendChild(b);
+  }
+}
+seg($('speed'), SPEEDS.map((s) => ({ label: s + '×', value: s })), speed, (v) => { speed = v; });
+
+let colorMode = 0;
+seg($('colorMode'), [
+  { label: 'Resistance', value: 0, tip: 'Colour = how much drug a cell tolerates' },
+  { label: 'Lineage', value: 1, tip: 'Colour = family (each mutation starts a new one)' },
+  { label: 'Growth', value: 2, tip: 'Colour = how fast each cell is growing' },
+], 0, (v) => { colorMode = v; });
+
+const ICONS = {
+  look: '<path d="M5 3l14 8-6 1.5L10 19z"/>',
+  drug: '<path d="M10.5 3.5l10 10a4.6 4.6 0 0 1-6.5 6.5l-10-10a4.6 4.6 0 0 1 6.5-6.5z"/><path d="M8.5 8.5l6.5 6.5"/>',
+  wash: '<path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11z"/><path d="M9.5 15a2.5 2.5 0 0 0 2.5 2.5"/>',
+  food: '<path d="M12 21c-4 0-7-2.5-7-6.5C5 9 9 6 12 3c3 3 7 6 7 11.5 0 4-3 6.5-7 6.5z"/><path d="M12 8v13"/>',
+  seed: '<rect x="3" y="9" width="11" height="6" rx="3"/><rect x="11" y="4" width="10" height="5.5" rx="2.75" transform="rotate(20 16 6.75)"/><rect x="11" y="14.5" width="10" height="5.5" rx="2.75" transform="rotate(-20 16 17.25)"/>',
+  cut: '<circle cx="6" cy="6" r="3"/><circle cx="6" cy="18" r="3"/><path d="M20 4L8.1 15.9M14.5 14.5L20 20M8.1 8.1L12 12"/>',
+};
+const TOOLS = [
+  { id: 'look', name: 'Look · click a cell to trace its ancestry', key: '1' },
+  { id: 'drug', name: 'Paint antibiotic', key: '2' },
+  { id: 'wash', name: 'Wash antibiotic away', key: '3' },
+  { id: 'food', name: 'Add food', key: '4' },
+  { id: 'seed', name: 'Drop bacteria', key: '5' },
+  { id: 'cut', name: 'Scalpel · wipe out cells', key: '6' },
+];
+let tool = 'look', drugLevel = 100, brushR = 30, seedRes = 0;
+function buildTools() {
+  const el = $('tools'); el.innerHTML = '';
+  for (const t of TOOLS) {
+    const b = document.createElement('button');
+    b.className = 'icon' + (t.id === tool ? ' on' : '');
+    b.dataset.tip = t.name; b.dataset.key = t.key;
+    b.innerHTML = `<svg viewBox="0 0 24 24">${ICONS[t.id]}</svg>`;
+    b.onclick = () => setTool(t.id);
+    el.appendChild(b);
+  }
+}
+function setTool(id) {
+  tool = id; buildTools();
+  const o = $('toolOpts');
+  if (id === 'look') { o.classList.add('hidden'); canvas.style.cursor = 'grab'; return; }
+  canvas.style.cursor = 'none';
+  o.classList.remove('hidden');
+  let h = '';
+  if (id === 'drug') h += `<span class="lbl">Dose</span>` + [1, 10, 100, 1000].map((v) => `<button data-v="${v}" class="${v === drugLevel ? 'on' : ''}">${v}×</button>`).join('');
+  if (id === 'seed') h += `<span class="lbl">Strain</span>` + [[0, 'wild'], [3, 'r3'], [6, 'r6']].map(([v, n]) => `<button data-r="${v}" class="${v === seedRes ? 'on' : ''}">${n}</button>`).join('');
+  h += `<span class="lbl">Size</span><input type="range" min="6" max="90" value="${brushR}" id="brushR">`;
+  o.innerHTML = h;
+  o.querySelectorAll('[data-v]').forEach((b) => b.onclick = () => { drugLevel = +b.dataset.v; setTool('drug'); });
+  o.querySelectorAll('[data-r]').forEach((b) => b.onclick = () => { seedRes = +b.dataset.r; setTool('seed'); });
+  $('brushR').oninput = (e) => { brushR = +e.target.value; };
+  placePop(o, $('tools'));
+}
+function placePop(pop, anchor) {
+  const r = anchor.getBoundingClientRect();
+  pop.style.left = Math.max(10, Math.min(innerWidth - pop.offsetWidth - 10, r.left + r.width / 2 - pop.offsetWidth / 2)) + 'px';
+}
+buildTools();
+
+function renderExpMenu() {
+  const m = $('expMenu');
+  m.innerHTML = EXPERIMENTS.map((e) => `<button class="exp ${e === exp ? 'on' : ''}" data-id="${e.id}"><b>${e.name}</b><span>${e.desc}</span></button>`).join('');
+  m.querySelectorAll('.exp').forEach((b) => b.onclick = () => { m.classList.add('hidden'); startExperiment(EXPERIMENTS.find((e) => e.id === b.dataset.id)); });
+}
+function togglePop(id, anchor) {
+  for (const p of ['expMenu', 'tune']) if (p !== id) $(p).classList.add('hidden');
+  const el = $(id); el.classList.toggle('hidden');
+  if (!el.classList.contains('hidden')) placePop(el, anchor);
+}
+$('expBtn').onclick = (e) => { e.stopPropagation(); togglePop('expMenu', $('expBtn')); };
+$('tuneBtn').onclick = (e) => { e.stopPropagation(); togglePop('tune', $('tuneBtn')); };
+document.addEventListener('pointerdown', (e) => {
+  for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
+});
+$('reset').onclick = () => startExperiment(exp);
+$('play').onclick = () => setPaused(!paused);
+function setPaused(p) { paused = p; document.body.classList.toggle('paused', p); }
+
+// settings sliders
+function bindSlider(id, get, set, fmt) {
+  const el = $(id), out = $(id + 'V');
+  el.value = get(); out.textContent = fmt(get());
+  el.oninput = () => { set(+el.value); out.textContent = fmt(get()); };
+}
+
+// legend chips
+function legend() {
+  $('legend').innerHTML = [0, 1, 3, 5, 7].map((r) => `<i style="background:${css(r)}" title="tolerates ${fmtX(tolOf(r))}"></i>`).join('');
+  $('introLegend').innerHTML = [[0, 'wild type'], [1, '1×'], [3, '10×'], [5, '100×'], [7, '1000×']].map(([r, n]) => `<div><i style="background:${css(r)}"></i>${n}</div>`).join('');
+}
+legend();
+
+// ---------- toasts ----------
+const toastsFired = new Set();
+function toast(html, color = '#5ff2d5', key) {
+  if (key) { if (toastsFired.has(key)) return; toastsFired.add(key); }
+  const el = document.createElement('div');
+  el.className = 'toast';
+  el.innerHTML = `<i style="color:${color}"></i><span>${html}</span>`;
+  $('toasts').appendChild(el);
+  while ($('toasts').children.length > 3) $('toasts').firstChild.remove();
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 5200);
+}
+
+// ---------- stats ----------
+const day = () => (sim.steps * sim.params.dt) / 24;
+function onStats(s) {
+  $('pop').textContent = fmtN(s.alive) + ' cells';
+  $('sAlive').textContent = fmtN(s.alive);
+  $('sGrow').textContent = fmtN(s.growing);
+  $('sLin').textContent = fmtN(s.lineages);
+  $('sDeath').textContent = fmtN(s.deaths);
+  // highest resistance with a real foothold (>= 25 cells)
+  let top = -1;
+  for (let r = 15; r >= 0; r--) if (s.res[r] >= 25) { top = r; break; }
+  if (top >= 0) {
+    $('maxres').textContent = fmtX(tolOf(top));
+    $('maxres').style.color = css(top);
+    $('maxresSub').textContent = top === 0 ? 'wild type · dies at 1×' : `level ${top} · tolerates ${fmtX(tolOf(top))} the lethal dose`;
+    if (top > maxResSeen) {
+      for (let r = maxResSeen + 1; r <= top; r++) {
+        const band = { 1: 1, 3: 10, 5: 100, 7: 1000 }[r];
+        if (band) toast(`First mutant that can survive the <b>${band}×</b> band <small>day ${day().toFixed(1)}</small>`, css(r), 'res' + r);
+      }
+      maxResSeen = top;
+    }
+  }
+  // band breakthroughs (MEGA): a band counts as conquered when it holds a real population
+  if (bands.length) {
+    const bw = sim.W / 32;
+    bands.forEach((b, i) => {
+      if (!b.level || bandsReached.has(i)) return;
+      let n = 0;
+      s.hist.forEach((c, k) => { const x = (k + 0.5) * bw; if (x > b.x0 && x < b.x1) n += c; });
+      if (n > 1500) {
+        bandsReached.add(i);
+        if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level);
+      }
+    });
+  }
+  if (sim.steps - lastSample >= 24) {
+    lastSample = sim.steps;
+    history.push({ step: sim.steps, res: s.res.slice(0, 10) });
+    if (history.length > 400) history = history.filter((_, i) => i % 2 === 0);
+    drawChart();
+  }
+}
+
+const chart = $('chart'), cctx = chart.getContext('2d');
+function drawChart() {
+  const w = chart.clientWidth, h = chart.clientHeight;
+  if (chart.width !== w * DPR) { chart.width = w * DPR; chart.height = h * DPR; }
+  cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  cctx.clearRect(0, 0, w, h);
+  if (history.length < 2) return;
+  let max = 1;
+  for (const p of history) max = Math.max(max, p.res.reduce((a, b) => a + b, 0));
+  const n = history.length;
+  const X = (i) => (i / (n - 1)) * w;
+  const Y = (v) => h - (v / max) * (h - 4);
+  // stacked areas: low resistance at the bottom
+  const acc = new Array(n).fill(0);
+  for (let r = 0; r < 10; r++) {
+    const lo = acc.slice();
+    for (let i = 0; i < n; i++) acc[i] += history[i].res[r];
+    if (!history.some((p) => p.res[r] > 0)) continue;
+    cctx.beginPath();
+    for (let i = 0; i < n; i++) cctx.lineTo(X(i), Y(acc[i]));
+    for (let i = n - 1; i >= 0; i--) cctx.lineTo(X(i), Y(lo[i]));
+    cctx.closePath();
+    cctx.fillStyle = css(r, 0.85);
+    cctx.fill();
+  }
+  cctx.strokeStyle = 'rgba(255,255,255,.08)';
+  cctx.beginPath(); cctx.moveTo(0, h - 0.5); cctx.lineTo(w, h - 0.5); cctx.stroke();
+}
+
+// ---------- inspector ----------
+let hiLin = 0, events = [];
+function closeInspect() { $('inspect').classList.add('hidden'); hiLin = 0; }
+$('inspClose').onclick = closeInspect;
+async function inspectAt(wx, wy) {
+  const buf = await sim.readCells();
+  const f = new Float32Array(buf), u = new Uint32Array(buf);
+  let best = -1, bd = 16;
+  for (let i = 0; i < f.length / 8; i++) {
+    if (((u[i * 8 + 4] >> 8) & 255) === 0) continue;
+    const d = (f[i * 8] - wx) ** 2 + (f[i * 8 + 1] - wy) ** 2;
+    if (d < bd) { bd = d; best = i; }
+  }
+  if (best < 0) { closeInspect(); return; }
+  const res = u[best * 8 + 4] & 255, lin = u[best * 8 + 5], fit = f[best * 8 + 6], len = f[best * 8 + 3];
+  const nEv = sim.stats?.events ?? 0;
+  if (nEv > events.length) events = events.concat(await sim.readEvents(events.length, nEv));
+  const byId = new Map(events.map((e) => [e.id, e]));
+  hiLin = lin;
+  $('iTitle').textContent = `Lineage #${lin}`;
+  $('iTitle').style.color = css(res);
+  $('iTol').textContent = fmtX(tolOf(res)) + ' MIC';
+  $('iFit').textContent = Math.round(fit * 100) + '%';
+  $('iLen').textContent = (len + 1).toFixed(1) + ' µm';
+  const chain = [];
+  let cur = byId.get(lin), guard = 0;
+  while (cur && guard++ < 40) { chain.push(cur); cur = byId.get(cur.parent); }
+  const rows = chain.map((e) => `<li><i style="background:${css(e.res)}"></i>#${e.id} → ${fmtX(tolOf(e.res))}<span>day ${(e.step * sim.params.dt / 24).toFixed(1)}</span></li>`);
+  rows.push(`<li><i style="background:${css(0)}"></i>ancestor · wild type<span>day 0</span></li>`);
+  $('iAnc').innerHTML = rows.join('');
+  $('inspect').classList.remove('hidden');
+}
+
+// ---------- input ----------
+let drag = null, pointer = { x: -1, y: -1, in: false }, painting = false;
+canvas.addEventListener('contextmenu', (e) => e.preventDefault());
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  const pan = tool === 'look' || e.button !== 0;
+  drag = { x: e.clientX, y: e.clientY, cx: cam.tx, cy: cam.ty, moved: 0, pan };
+  if (pan) canvas.style.cursor = 'grabbing';
+  else { painting = true; paint(); }
+});
+canvas.addEventListener('pointermove', (e) => {
+  pointer = { x: e.clientX, y: e.clientY, in: true };
+  if (!drag) return;
+  const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+  drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+  if (drag.pan) { cam.tx = drag.cx - dx / cam.scale; cam.ty = drag.cy - dy / cam.scale; cam.cx = cam.tx; cam.cy = cam.ty; }
+});
+canvas.addEventListener('pointerup', (e) => {
+  if (drag && drag.pan && drag.moved < 4 && tool === 'look' && e.button === 0) inspectAt(...toWorld(e.clientX, e.clientY));
+  drag = null; painting = false;
+  canvas.style.cursor = tool === 'look' ? 'grab' : 'none';
+});
+canvas.addEventListener('pointerleave', () => { pointer.in = false; });
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  const k = Math.exp(-e.deltaY * 0.0015);
+  const [wx, wy] = toWorld(e.clientX, e.clientY);
+  const ns = Math.min(Math.max(cam.ts * k, 0.15), 40);
+  cam.ts = ns;
+  cam.tx = wx - (e.clientX - W / 2) / ns; cam.ty = wy - (e.clientY - H / 2) / ns;
+}, { passive: false });
+let lastPaint = 0;
+function paint() {
+  if (!painting || !pointer.in) return;
+  const [x, y] = toWorld(pointer.x, pointer.y);
+  if (tool === 'drug') sim.queue({ mode: 1, x, y, r: brushR, amt: drugLevel });
+  else if (tool === 'wash') sim.queue({ mode: 2, x, y, r: brushR });
+  else if (tool === 'food') sim.queue({ mode: 3, x, y, r: brushR, amt: 1.2 });
+  else if (tool === 'cut') sim.queue({ mode: 4, x, y, r: brushR * 0.5 });
+  else if (tool === 'seed') { const now = performance.now(); if (now - lastPaint > 120) { lastPaint = now; seed(x, y, brushR * 0.4, Math.round(brushR * 2), seedRes); } }
+  if (tool !== 'seed') applyDrugCPU(tool, x, y);
+}
+// keep the CPU copy of the drug field roughly in sync for labels (not authoritative)
+function applyDrugCPU() {}
+
+addEventListener('keydown', (e) => {
+  if (e.target.tagName === 'INPUT') return;
+  if (e.code === 'Space') { e.preventDefault(); setPaused(!paused); }
+  else if (e.key >= '1' && e.key <= '6') setTool(TOOLS[+e.key - 1].id);
+  else if (e.key === 'r' || e.key === 'R') startExperiment(exp);
+  else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('zen');
+  else if (e.key === 'f' || e.key === 'F') fit();
+  else if (e.key === 'Escape') { closeInspect(); setTool('look'); }
+});
+addEventListener('resize', () => { resize(); fit(); });
+
+// ---------- overlay: band labels, brush ----------
+function drawOverlay() {
+  octx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  octx.clearRect(0, 0, W, H);
+  const [, topY] = toScreen(0, 0);
+  octx.font = '500 11px "JetBrains Mono", monospace';
+  octx.textAlign = 'center';
+  const lab = (x0, x1, text, hot) => {
+    const [a] = toScreen(x0, 0), [b] = toScreen(x1, 0);
+    if (b < 0 || a > W) return;
+    const cx = (a + b) / 2;
+    octx.fillStyle = hot ? 'rgba(255,120,160,.9)' : 'rgba(180,200,215,.55)';
+    octx.fillText(text, cx, topY - 12);
+    octx.strokeStyle = 'rgba(160,200,230,.18)';
+    octx.beginPath(); octx.moveTo(a + 3, topY - 6.5); octx.lineTo(b - 3, topY - 6.5); octx.stroke();
+  };
+  for (const b of bands) lab(b.x0, b.x1, b.level ? `${b.level}×` : 'no drug', b.level >= 100);
+  for (const g of gradMarks) {
+    const [x] = toScreen(g.x, 0);
+    octx.fillStyle = 'rgba(255,120,160,.75)'; octx.fillText(`${g.level}×`, x, topY - 12);
+    octx.fillRect(x - 0.5, topY - 7, 1, 5);
+  }
+  if (tool !== 'look' && pointer.in) {
+    const r = (tool === 'cut' ? brushR * 0.5 : tool === 'seed' ? brushR * 0.4 : brushR) * cam.scale;
+    octx.strokeStyle = tool === 'drug' ? 'rgba(255,74,122,.9)' : tool === 'food' ? 'rgba(255,210,120,.9)' : tool === 'cut' ? 'rgba(255,255,255,.9)' : 'rgba(95,242,213,.9)';
+    octx.lineWidth = 1.5;
+    octx.setLineDash(tool === 'wash' ? [4, 4] : []);
+    octx.beginPath(); octx.arc(pointer.x, pointer.y, Math.max(r, 4), 0, Math.PI * 2); octx.stroke();
+    octx.setLineDash([]);
+    octx.beginPath(); octx.arc(pointer.x, pointer.y, 1.5, 0, Math.PI * 2); octx.fillStyle = octx.strokeStyle; octx.fill();
+  }
+}
+
+// ---------- main loop ----------
+let t0 = performance.now(), running = false;
+function loop(now) {
+  const dt = Math.min((now - t0) / 1000, 0.1); t0 = now;
+  const k = 1 - Math.exp(-dt * 10);
+  cam.cx += (cam.tx - cam.cx) * k; cam.cy += (cam.ty - cam.cy) * k; cam.scale *= Math.exp((Math.log(cam.ts) - Math.log(cam.scale)) * k);
+  paint();
+  sim.frame(running && !paused ? speed : 0);
+  $('day').textContent = `Day ${day().toFixed(1)}`;
+  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin });
+  drawOverlay();
+  requestAnimationFrame(loop);
+}
+
+(async () => {
+  try { await boot(); }
+  catch (err) {
+    $('intro').classList.add('hidden'); $('nogpu').classList.remove('hidden');
+    $('gpuErr').textContent = String(err.message || err);
+    return;
+  }
+  resize(); fit(true);
+  bindSlider('mu', () => Math.log10(sim.params.mu), (v) => { sim.params.mu = Math.pow(10, v); }, (v) => `1 in ${fmtN(Math.round(Math.pow(10, -v)))}`);
+  bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
+  bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));
+  bindSlider('yield', () => 0.32 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.32 / v; }, (v) => `${Math.round(v * 100)}%`);
+  startExperiment(EXPERIMENTS[0]);
+  running = true; // simulate behind the intro card so the plate is alive
+  requestAnimationFrame(loop);
+  const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
+  $('start').onclick = go;
+  if (new URLSearchParams(location.search).has('go')) go();
+  window.superbug = { sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
+})();
