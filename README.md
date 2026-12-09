@@ -6,7 +6,9 @@ A from-scratch WebGPU recreation of Harvard's [MEGA-plate experiment](https://ww
 
 **▶ Live: https://ps12007.github.io/superbug/** (Chrome / Edge desktop, WebGPU)
 
-![The MEGA-plate mid-run: resistant lineages invading the 10× band](docs/plate.png)
+![Time-lapse: 13 simulated days on the MEGA-plate. Each colour is a resistance level, invading stronger and stronger antibiotic](docs/timelapse.webp)
+
+<sub>13 simulated days, start to finish. Colour = resistance level: ice (wild type) → teal (1×) → lime (10×) → amber (100×) → pink (1000×).</sub>
 
 Nothing about resistance is scripted. Every cell is an individual rod-shaped agent that swims, eats, grows, divides, mutates and dies; resistance appears only because rare mutants survive where their parents can't.
 
