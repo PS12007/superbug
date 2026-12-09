@@ -6,6 +6,8 @@ A from-scratch WebGPU recreation of Harvard's [MEGA-plate experiment](https://ww
 
 **▶ Live: https://ps12007.github.io/superbug/** (Chrome / Edge desktop, WebGPU)
 
+![The MEGA-plate mid-run: resistant lineages invading the 10× band](docs/plate.png)
+
 Nothing about resistance is scripted. Every cell is an individual rod-shaped agent that swims, eats, grows, divides, mutates and dies; resistance appears only because rare mutants survive where their parents can't.
 
 ## How it works
@@ -22,6 +24,12 @@ Everything runs in WebGPU compute shaders — no libraries, no build step.
 
 **Genetics model.** Each resistance mutation multiplies a cell's tolerance by √10 (two steps per 10× band) but costs growth rate; rarer compensatory mutations claw some of that cost back. A cell dies with a rate proportional to how far the local dose exceeds its tolerance, and grows slower under sub-lethal doses. Each resistance mutation founds a new lineage, logged on the GPU so you can click any cell and trace its ancestry.
 
+| Growth front up close | Tracing one lineage |
+|---|---|
+| ![front](docs/front.png) | ![lineage](docs/lineage.png) |
+
+**Muller plot.** The side panel draws a live Muller plot: every mutant lineage is nested inside the lineage it arose from, its thickness being its share of the population. Population counts per lineage are accumulated with GPU atomics every step and streamed back asynchronously.
+
 ## Controls
 
 | | |
@@ -29,6 +37,7 @@ Everything runs in WebGPU compute shaders — no libraries, no build step.
 | Scroll / drag | zoom / pan |
 | `1`–`6` | look, paint antibiotic, wash, add food, drop bacteria, scalpel |
 | `Space` | pause |
+| `P` / `V` | save PNG / record a 30 s MP4 clip |
 | `R` | restart · `H` hide UI · `F` fit |
 
 ## Run locally
