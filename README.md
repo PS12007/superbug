@@ -30,6 +30,23 @@ Everything runs in WebGPU compute shaders — no libraries, no build step.
 
 **Muller plot.** The side panel draws a live Muller plot: every mutant lineage is nested inside the lineage it arose from, its thickness being its share of the population. Population counts per lineage are accumulated with GPU atomics every step and streamed back asynchronously.
 
+## Does it behave like the real thing?
+
+The MEGA-plate paper reports *E. coli* reaching the 1000× band in about **11 days**. With default settings, Superbug gets there in **~12.5 simulated days**, with nothing tuned to hit that number directly beyond growth rate and plate size.
+
+Varying only the mutation rate (2 runs each, headless Edge, MEGA-plate preset), measured as the day each band first holds a real population (>1,500 cells):
+
+| Mutation rate (per division) | 1× band | 10× band | 100× band | 1000× band | Mutant lineages |
+|---|---|---|---|---|---|
+| 3 × 10⁻⁴ | 3.0–3.2 | 6.5 / 24.1 | 25.4 / not reached by day 30 | 29.3 / not reached by day 30 | ~230 |
+| **1.5 × 10⁻³ (default)** | 2.4–2.8 | 5.4–5.8 | 9.2–10.3 | **12.5–12.7** | ~990 |
+| 6 × 10⁻³ | 2.2–2.4 | 4.0–4.1 | 6.2–6.4 | 8.2–8.4 | ~3,400 |
+
+Two things fall out that match the evolutionary intuition:
+
+- **Supply of mutants is the bottleneck.** Quadrupling the mutation rate cuts the time to 1000× by about a third; cutting it 5× more than doubles it.
+- **Rare mutations make evolution unpredictable.** At the lowest rate, two identical runs reached the 10× band on day 6.5 and day 24.1: whether the right mutant shows up at the front at the right moment is a matter of luck. At high rates the runs become almost deterministic.
+
 ## Controls
 
 | | |
