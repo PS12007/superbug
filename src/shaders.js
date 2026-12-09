@@ -109,7 +109,7 @@ export const SIM = HEADER + /* wgsl */`
   let i = g.x;
   if (i >= p.maxCells) { return; }
   let c = cells[i];
-  if (stateOf(c) == 0u) { return; }
+  if (stateOf(c) == 0u || stateOf(c) == 3u) { return; }
   let bxy = binXY(c.pos);
   let b = u32(bxy.y) * p.binsX + u32(bxy.x);
   let k = atomicAdd(&grid[b], 1u);
@@ -134,7 +134,7 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   let i = g.x;
   if (i >= p.maxCells) { return; }
   let c = cells[i];
-  if (stateOf(c) == 0u) { return; }
+  if (stateOf(c) == 0u || stateOf(c) == 3u) { return; }
   let ax = vec2f(cos(c.ang), sin(c.ang));
   let h = c.len * 0.5;
   let a0 = c.pos - ax * h; let a1 = c.pos + ax * h;
@@ -190,6 +190,13 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   if (i >= p.maxCells) { return; }
   var c = cells[i];
   if (stateOf(c) == 0u) { return; }
+  if (stateOf(c) == 3u) {
+    // dying: flash and fade, then release the slot
+    c.grow -= p.dt * 0.5;
+    if (c.grow <= 0.0) { cells[i].info = 0u; freeSlot(i); return; }
+    cells[i] = c;
+    return;
+  }
   var seed = stepSeed(i);
   let dd = disp[i];
   let ax = vec2f(cos(c.ang), sin(c.ang));
@@ -223,8 +230,9 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
 
   // drug kills cells above their tolerance
   if (stress > 1.0 && rnd(&seed) < p.kill * p.dt * min(stress, 6.0)) {
-    cells[i].info = 0u;
-    freeSlot(i);
+    c.info = res | (3u << 8u);
+    c.grow = 1.0;
+    cells[i] = c;
     atomicAdd(&misc[10], 1u);
     return;
   }
@@ -319,10 +327,10 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   let i = g.x;
   if (i >= p.maxCells) { return; }
   let c = cells[i];
-  if (stateOf(c) == 0u) { return; }
+  if (stateOf(c) == 0u || stateOf(c) == 3u) { return; }
   if (distance(c.pos, vec2f(p.bx, p.by)) < p.br) {
-    cells[i].info = 0u;
-    freeSlot(i);
+    cells[i].info = resOf(c) | (3u << 8u);
+    cells[i].grow = 1.0;
     atomicAdd(&misc[10], 1u);
   }
 }
@@ -492,6 +500,11 @@ struct O {
   if (v.mode == 1u) { col = base * (0.32 + 0.4 * gro + 1.3 * gro * gro); }
   if (v.hiLin != 0u) {
     if (c.lin == v.hiLin) { col = max(base * 1.6, col * 2.0); } else { col *= 0.14; }
+  }
+  if (((c.info >> 8u) & 0xffu) == 3u) {
+    // dying cell: hot flash fading to ember
+    let k = clamp(c.grow, 0.0, 1.0);
+    col = mix(vec3f(0.35, 0.04, 0.06), vec3f(2.4, 0.55, 0.45), k * k) * k;
   }
   o.col = col;
   return o;
