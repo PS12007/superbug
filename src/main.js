@@ -1,6 +1,8 @@
 import { Sim, MEGA_BANDS } from './sim.js';
 import { Renderer } from './render.js';
 import { Recorder } from './recorder.js';
+import { Sound } from './audio.js';
+const sound = new Sound();
 
 // ---------- palette (mirrors resColor() in shaders.js) ----------
 const STOPS = [[0.80, 0.93, 1.00], [0.20, 0.95, 0.80], [0.70, 1.00, 0.25], [1.00, 0.72, 0.15], [1.00, 0.28, 0.45], [0.78, 0.35, 1.00]];
@@ -283,6 +285,10 @@ document.addEventListener('pointerdown', (e) => {
   for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
+const soundUI = () => $('soundBtn').classList.toggle('muted', !sound.on);
+$('soundBtn').onclick = () => { sound.start(); sound.setOn(!sound.on); soundUI(); };
+soundUI();
+addEventListener('pointerdown', () => sound.start(), { once: true });
 $('helpBtn').onclick = () => $('help').classList.toggle('hidden');
 $('help').onclick = (e) => { if (e.target.id === 'help') $('help').classList.add('hidden'); };
 $('chAgain').onclick = () => startExperiment(exp);
@@ -383,6 +389,7 @@ function onStats(s) {
     if (top > maxResSeen) {
       for (let r = maxResSeen + 1; r <= top; r++) {
         const band = { 1: 1, 3: 10, 5: 100, 7: 1000 }[r];
+        if (band && !toastsFired.has('res' + r)) sound.bell(r);
         if (band) toast(`First mutant that can survive the <b>${band}×</b> band <small>day ${day().toFixed(1)}</small>`, css(r), 'res' + r, showLevel(r));
       }
       maxResSeen = top;
@@ -401,12 +408,14 @@ function onStats(s) {
       s.hist.forEach((c, k) => { const x = (k + 0.5) * bw; if (x > b.x0 && x < b.x1) n += c; });
       if (n > 1500) {
         bandsReached.add(i);
+        if (!toastsFired.has('band' + b.level)) sound.swell();
         if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level, showLevel(0));
       }
     });
   }
   narrate();
   checkChallenge(s);
+  sound.ambient(Math.min(1, (s.growing / Math.max(1, s.alive)) * 4), !paused);
   if (sim.steps - lastSample >= 24) {
     lastSample = sim.steps;
     const pops = new Map();
@@ -646,6 +655,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('zen');
   else if (e.key === 'f' || e.key === 'F') { setFollow(false); fit(); }
   else if (e.key === 't' || e.key === 'T') setFollow(!follow);
+  else if (e.key === 'm' || e.key === 'M') { sound.start(); sound.setOn(!sound.on); soundUI(); }
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
   else if (e.key === '?' || e.key === '/') $('help').classList.toggle('hidden');
