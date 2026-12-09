@@ -152,3 +152,10 @@ body.zen #stats, body.zen #dock, body.zen #brand { opacity: 0; pointer-events: n
   #dock { max-width: calc(100vw - 16px); overflow-x: auto; bottom: 10px; }
   #brand { top: 14px; left: 14px; }
 }
+
+#rec .dot { fill: var(--accent); stroke: none; }
+#rec.on { background: rgba(255,74,122,.16); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255,74,122,.5); width: auto; padding: 0 10px; gap: 6px; display: flex; }
+#rec.on .dot { animation: blink 1s infinite; }
+#recT { font-family: var(--mono); font-size: 12px; }
+#rec:not(.on) #recT { display: none; }
+@keyframes blink { 50% { opacity: .2; } }

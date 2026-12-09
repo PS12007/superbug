@@ -1,5 +1,6 @@
 import { Sim, MEGA_BANDS } from './sim.js';
 import { Renderer } from './render.js';
+import { Recorder } from './recorder.js';
 
 // ---------- palette (mirrors resColor() in shaders.js) ----------
 const STOPS = [[0.80, 0.93, 1.00], [0.20, 0.95, 0.80], [0.70, 1.00, 0.25], [1.00, 0.72, 0.15], [1.00, 0.28, 0.45], [0.78, 0.35, 1.00]];
@@ -472,6 +473,8 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'r' || e.key === 'R') startExperiment(exp);
   else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('zen');
   else if (e.key === 'f' || e.key === 'F') fit();
+  else if (e.key === 'p' || e.key === 'P') snapReq = true;
+  else if (e.key === 'v' || e.key === 'V') toggleRec();
   else if (e.key === 'Escape') { closeInspect(); setTool('look'); }
 });
 addEventListener('resize', () => { resize(); fit(); });
@@ -509,6 +512,26 @@ function drawOverlay() {
   }
 }
 
+// ---------- capture ----------
+const recorder = new Recorder(canvas, overlay);
+function caption() {
+  const s = sim.stats;
+  let top = 0;
+  if (s) for (let r = 15; r >= 0; r--) if (s.res[r] >= 25) { top = r; break; }
+  return {
+    sub: `${exp.name} · day ${day().toFixed(1)} · ${fmtN(s?.alive ?? 0)} bacteria evolving on the GPU`,
+    big: fmtX(tolOf(top)), small: 'highest antibiotic resistance', color: css(top),
+  };
+}
+let snapReq = false;
+$('snap').onclick = () => { snapReq = true; };
+function toggleRec() {
+  if (recorder.active) { recorder.stop(); return; }
+  if (!recorder.start(30, () => { $('rec').classList.remove('on'); toast('Clip saved', '#5ff2d5'); })) { toast('Recording is not supported in this browser', '#ff4a7a'); return; }
+  $('rec').classList.add('on');
+}
+$('rec').onclick = toggleRec;
+
 // ---------- main loop ----------
 let t0 = performance.now(), running = false;
 function loop(now) {
@@ -520,6 +543,8 @@ function loop(now) {
   $('day').textContent = `Day ${day().toFixed(1)}`;
   renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin });
   drawOverlay();
+  if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
+  if (snapReq) { snapReq = false; recorder.snapshot(caption()); }
   requestAnimationFrame(loop);
 }
 
