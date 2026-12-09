@@ -14,7 +14,7 @@ Nothing about resistance is scripted. Every cell is an individual rod-shaped age
 
 ## How it works
 
-Everything runs in WebGPU compute shaders — no libraries, no build step. On the development machine it sustains **~36 million cell updates per second** (≈200 sim steps/s over ~180k cells) at 60 fps; the in-app *How it works* panel (`I`) shows the live numbers for your machine.
+Everything runs in WebGPU compute shaders — no libraries, no build step. On the development machine it sustains **~36 million cell updates per second** (≈200 sim steps/s over ~180k cells) at 60 fps, and still ~48 fps with half a million cells on screen; the in-app *How it works* panel (`I`) shows the live numbers for your machine.
 
 | Pass | What it does |
 |---|---|
@@ -30,7 +30,15 @@ Everything runs in WebGPU compute shaders — no libraries, no build step. On th
 |---|---|
 | ![front](docs/front.png) | ![lineage](docs/lineage.png) |
 
-**Muller plot.** The side panel draws a live Muller plot: every mutant lineage is nested inside the lineage it arose from, its thickness being its share of the population. Population counts per lineage are accumulated with GPU atomics every step and streamed back asynchronously.
+**Muller plot.** The side panel draws a live Muller plot: every mutant lineage is nested inside the lineage it arose from, its thickness being its share of the population. Population counts per lineage are accumulated with GPU atomics every step and streamed back asynchronously. Hover a band to identify it; click it to open that lineage.
+
+**Families.** Clicking a cell (or a band in the Muller plot) lights up its whole family: the lineage plus every lineage descended from it. The descendant set is computed from the GPU's mutation log and uploaded as a bitset the cell shader tests per instance. Click any ancestor in the list to light up *its* family instead. Below, one 16× lineage from day 4 turns out to be the ancestor of 89 lineages and 37.5k cells, including the mutants now living in the 100× and 1000× bands:
+
+![A 16× lineage's family lit up across the plate](docs/family.png)
+
+**Microscope lens** (`Z`). A live 6× magnifier under the cursor, made by drawing the plate a second time at higher zoom, clipped to a circle. Here it shows single rods dying (red) at the edge of the 10× band:
+
+<img src="docs/lens.png" width="560" alt="Microscope lens over the 10× band edge">
 
 ## Does it behave like the real thing?
 
@@ -65,6 +73,10 @@ Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply),
 | `1`–`6` | look, paint antibiotic, wash, add food, drop bacteria, scalpel |
 | `Space` | pause |
 | `P` / `V` | save PNG / record a 30 s MP4 clip |
+| `T` | follow the most resistant mutants |
+| `Z` | microscope lens |
+| `M` | sound on / off |
+| `I` / `?` | how it works / shortcuts |
 | `R` | restart · `H` hide UI · `F` fit |
 
 ## Run locally
