@@ -1,0 +1,90 @@
+// Headless WebGPU smoke test: serves the app, drives a real browser, checks the science + UI.
+//   npm install && npm test
+// Set BROWSER=/path/to/chrome-or-edge if auto-detection fails.
+import http from 'node:http';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import puppeteer from 'puppeteer-core';
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.png': 'image/png', '.webp': 'image/webp' };
+const server = http.createServer((req, res) => {
+  const p = path.join(root, decodeURIComponent(new URL(req.url, 'http://x').pathname));
+  const f = p.endsWith(path.sep) ? path.join(p, 'index.html') : p;
+  if (!f.startsWith(root) || !fs.existsSync(f)) { res.writeHead(404); return res.end(); }
+  res.writeHead(200, { 'content-type': MIME[path.extname(f)] || 'application/octet-stream' });
+  fs.createReadStream(f).pipe(res);
+}).listen(0);
+const url = `http://localhost:${server.address().port}/?go`;
+
+const candidates = [
+  process.env.BROWSER,
+  'C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe',
+  'C:/Program Files/Google/Chrome/Application/chrome.exe',
+  '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+  '/usr/bin/google-chrome', '/usr/bin/chromium',
+].filter(Boolean);
+const executablePath = candidates.find((p) => fs.existsSync(p));
+if (!executablePath) { console.error('No Chrome/Edge found; set BROWSER=...'); process.exit(2); }
+
+const browser = await puppeteer.launch({
+  executablePath, headless: 'new',
+  args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist', '--use-angle=d3d11', '--window-size=1600,900'],
+});
+const page = await browser.newPage();
+await page.setViewport({ width: 1600, height: 900 });
+const errors = [];
+page.on('pageerror', (e) => errors.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error' || /WGSL|Invalid/.test(m.text())) errors.push(m.text()); });
+
+let failed = 0;
+const check = (name, ok, detail = '') => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${name}${detail ? '  (' + detail + ')' : ''}`); if (!ok) failed++; };
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const stats = () => page.evaluate(() => window.superbug.sim.stats);
+
+try {
+  await page.goto(url, { waitUntil: 'networkidle2' });
+  await page.waitForFunction(() => window.superbug?.sim, { timeout: 15000 });
+
+  // 1. MEGA-plate runs, grows, mutates
+  await sleep(8000);
+  let s = await stats();
+  check('colony grows', s.alive > 50000, `${s.alive} cells`);
+  check('resistance evolves', s.res[1] > 0, `level-1 mutants: ${s.res[1]}`);
+  check('lineages are logged', s.lineages > 10, `${s.lineages} lineages`);
+  const fps = await page.evaluate(() => new Promise((r) => { let n = 0; const t = performance.now(); const f = () => { n++; if (performance.now() - t < 1000) requestAnimationFrame(f); else r(n); }; requestAnimationFrame(f); }));
+  check('frame rate', fps >= 30, `${fps} fps`);
+
+  // 2. inspector: click the busiest part of the plate
+  await page.evaluate(() => { const c = window.superbug.cam; c.ts = 3; c.tx = 120; c.ty = 250; });
+  await sleep(1200);
+  await page.mouse.click(800, 450);
+  await sleep(2000);
+  const insp = await page.evaluate(() => !document.getElementById('inspect').classList.contains('hidden') && document.getElementById('iTitle').textContent);
+  check('inspector traces a cell', !!insp, insp || 'did not open');
+
+  // 3. challenge: two thin 1000x walls should contain level 1
+  await page.evaluate(() => { const sb = window.superbug; sb.setLevel(0); sb.startExperiment(sb.EXPERIMENTS.find((e) => e.id === 'challenge')); sb.fit?.(); });
+  await sleep(600);
+  await page.evaluate(() => { document.querySelector('#toolOpts [data-v="1000"]').click(); const b = document.getElementById('brushR'); b.value = 10; b.oninput({ target: b }); });
+  for (const wx of [550, 950]) {
+    const [sx, y0, y1] = await page.evaluate((wx) => { const c = window.superbug.cam; const Y = (y) => (y - c.cy) * c.scale + innerHeight / 2; return [(wx - c.cx) * c.scale + innerWidth / 2, Y(0), Y(500)]; }, wx);
+    await page.mouse.move(sx, y1 + 5); await page.mouse.down();
+    for (let i = 0; i <= 30; i++) { await page.mouse.move(sx, y1 + 5 - (y1 - y0 + 10) * i / 30); await sleep(20); }
+    await page.mouse.up();
+  }
+  await page.evaluate(() => document.querySelectorAll('#speed button')[4].click());
+  await page.waitForFunction(() => !document.getElementById('chEnd').classList.contains('hidden'), { timeout: 180000 });
+  const title = await page.evaluate(() => document.getElementById('chTitle').textContent);
+  check('challenge: 1000x walls contain the outbreak', title.startsWith('Contained'), title);
+
+  check('no page / shader errors', errors.length === 0, errors.slice(0, 3).join(' | '));
+} catch (e) {
+  check('test harness', false, e.message);
+} finally {
+  await browser.close();
+  server.close();
+}
+console.log(failed ? `\n${failed} check(s) failed` : '\nall checks passed');
+process.exit(failed ? 1 : 0);

@@ -1,0 +1,13 @@
+{
+  "name": "superbug",
+  "private": true,
+  "type": "module",
+  "description": "Bacteria evolving antibiotic resistance, live on the GPU (WebGPU).",
+  "scripts": {
+    "start": "python -m http.server 5180",
+    "test": "node tests/smoke.mjs"
+  },
+  "devDependencies": {
+    "puppeteer-core": "^24.0.0"
+  }
+}

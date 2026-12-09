@@ -73,3 +73,22 @@ Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply),
 python -m http.server 5180
 # open http://localhost:5180
 ```
+
+## Tests
+
+A headless smoke test drives a real browser with WebGPU and checks both the science and the UI: the colony grows, resistance evolves, lineages are logged, frame rate holds, the inspector traces a clicked cell, two thin 1000× walls win challenge level 1, and no shader or page errors occur.
+
+```
+npm install   # only puppeteer-core (uses your installed Chrome/Edge)
+npm test
+```
+
+```
+PASS  colony grows  (199614 cells)
+PASS  resistance evolves  (level-1 mutants: 60707)
+PASS  lineages are logged  (398 lineages)
+PASS  frame rate  (61 fps)
+PASS  inspector traces a cell  (Lineage #23)
+PASS  challenge: 1000x walls contain the outbreak  (Contained.)
+PASS  no page / shader errors
+```
