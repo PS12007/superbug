@@ -159,6 +159,10 @@ export class Sim {
           hist: Array.from(a.subarray(M.HIST, M.HIST + 32)),
           linPop: a.subarray(MISC_HDR, MISC_HDR + LIN_CAP),
           res: Array.from(a.subarray(M.RES0, M.RES0 + 16)),
+          cent: Array.from({ length: 16 }, (_, r) => [0, 1].map((sd) => {
+            const b = 64 + (r * 2 + sd) * 3, n = a[b];
+            return n ? { n, x: a[b + 1] / n, y: a[b + 2] / n } : { n: 0 };
+          })),
         };
         this.onStats?.(this.stats);
       }).catch(() => { this.pendingRead = false; });

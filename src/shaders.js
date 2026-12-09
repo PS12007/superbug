@@ -3,7 +3,7 @@
 export const BIN = 5;        // spatial-hash bin size (world units; a cell is 1 unit wide)
 export const CAP = 32;       // max cells remembered per bin
 export const FIELD = 2;      // world units per nutrient/drug texel
-export const MISC_HDR = 64;  // misc[0..64): counters + stats
+export const MISC_HDR = 160; // misc[0..160): counters + stats (+ per-level centroids at 64..160)
 export const EV_CAP = 16384; // lineage-birth events kept
 export const LIN_CAP = 8192; // per-lineage population counters
 
@@ -100,7 +100,7 @@ export const SIM = HEADER + /* wgsl */`
 @compute @workgroup_size(256) fn clearBins(@builtin(global_invocation_id) g: vec3u) {
   let i = g.x;
   if (i < nb()) { atomicStore(&grid[i], 0u); }
-  if (i >= 8u && i < 64u) { atomicStore(&misc[i], 0u); }
+  if (i >= 8u && i < HDR) { atomicStore(&misc[i], 0u); }
   if (i < LIN_CAP) { atomicStore(&misc[linPopIdx(i)], 0u); }
 }
 
@@ -231,6 +231,13 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   if (c.len >= p.divLen) { c.info = res | (2u << 8u); }
   atomicAdd(&misc[8], 1u);
   atomicAdd(&misc[16u + min(res, 15u)], 1u);
+  {
+    let side = select(0u, 1u, c.pos.x > p.W * 0.5);
+    let cb = 64u + (min(res, 15u) * 2u + side) * 3u;
+    atomicAdd(&misc[cb], 1u);
+    atomicAdd(&misc[cb + 1u], u32(c.pos.x));
+    atomicAdd(&misc[cb + 2u], u32(c.pos.y));
+  }
   if (gr > 0.05 * p.growth) { atomicAdd(&misc[11], 1u); }
   atomicAdd(&misc[32u + min(u32(c.pos.x / p.W * 32.0), 31u)], 1u);
   atomicAdd(&misc[linPopIdx(c.lin)], 1u);

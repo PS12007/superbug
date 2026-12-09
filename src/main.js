@@ -45,7 +45,7 @@ function resize() {
   W = innerWidth; H = innerHeight;
   for (const c of [canvas, overlay]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
 }
-let rot = false; // portrait phones: the plate runs top-to-bottom
+let rot = false, baseScale = 1; // portrait phones: the plate runs top-to-bottom
 const toWorldDelta = (dx, dy) => (rot ? [dy / cam.scale, -dx / cam.scale] : [dx / cam.scale, dy / cam.scale]);
 function fit(instant = false) {
   rot = H > W * 1.15 && W < 900;
@@ -55,6 +55,7 @@ function fit(instant = false) {
   const s = rot ? Math.min(availW / sim.H, availH / sim.W) : Math.min(availW / sim.W, availH / sim.H);
   const offX = -side / 2, offY = (top - bottom) / 2; // where the plate centre should sit, in px from screen centre
   const q = rot ? [offY / s, -offX / s] : [offX / s, offY / s];
+  baseScale = s;
   cam.ts = s; cam.tx = sim.W / 2 - q[0]; cam.ty = sim.H / 2 - q[1];
   if (instant) { cam.cx = cam.tx; cam.cy = cam.ty; cam.scale = cam.ts; }
 }
@@ -212,6 +213,7 @@ document.addEventListener('pointerdown', (e) => {
   for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
+$('follow').onclick = () => setFollow(!follow);
 $('play').onclick = () => setPaused(!paused);
 function setPaused(p) { paused = p; document.body.classList.toggle('paused', p); }
 
@@ -231,14 +233,35 @@ legend();
 
 // ---------- toasts ----------
 const toastsFired = new Set();
-function toast(html, color = '#5ff2d5', key) {
+function toast(html, color = '#5ff2d5', key, onShow) {
   if (key) { if (toastsFired.has(key)) return; toastsFired.add(key); }
   const el = document.createElement('div');
-  el.className = 'toast';
-  el.innerHTML = `<i style="color:${color}"></i><span>${html}</span>`;
+  el.className = 'toast' + (onShow ? ' link' : '');
+  el.innerHTML = `<i style="color:${color}"></i><span>${html}</span>${onShow ? '<b class="go">Show</b>' : ''}`;
+  if (onShow) el.onclick = onShow;
   $('toasts').appendChild(el);
   while ($('toasts').children.length > (innerWidth < 700 ? 1 : 3)) $('toasts').firstChild.remove();
-  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, 5200);
+  setTimeout(() => { el.classList.add('out'); setTimeout(() => el.remove(), 400); }, onShow ? 7000 : 5200);
+}
+
+// ---------- camera direction: follow the most resistant mutants ----------
+let follow = false;
+function hotspot(minR = 0) {
+  const s = sim.stats; if (!s?.cent) return null;
+  for (let r = 15; r >= minR; r--) {
+    const [a, b] = s.cent[r];
+    const c = (a.n >= b.n ? a : b);
+    if (c.n >= 30) return { ...c, r };
+  }
+  return null;
+}
+function flyTo(x, y, zoom = 4) {
+  cam.tx = x; cam.ty = y; cam.ts = Math.min(40, baseScale * zoom);
+}
+function showLevel(r) { return () => { const h = hotspot(r); if (h) { setFollow(false); flyTo(h.x, h.y, 5); } }; }
+function setFollow(f) {
+  follow = f; $('follow').classList.toggle('on', f);
+  if (f) { const h = hotspot(); if (h) flyTo(h.x, h.y, 3.2); } else fit();
 }
 
 // ---------- stats ----------
@@ -259,10 +282,14 @@ function onStats(s) {
     if (top > maxResSeen) {
       for (let r = maxResSeen + 1; r <= top; r++) {
         const band = { 1: 1, 3: 10, 5: 100, 7: 1000 }[r];
-        if (band) toast(`First mutant that can survive the <b>${band}×</b> band <small>day ${day().toFixed(1)}</small>`, css(r), 'res' + r);
+        if (band) toast(`First mutant that can survive the <b>${band}×</b> band <small>day ${day().toFixed(1)}</small>`, css(r), 'res' + r, showLevel(r));
       }
       maxResSeen = top;
     }
+  }
+  if (follow) {
+    const h = hotspot();
+    if (h) { const k = 0.25; cam.tx += (h.x - cam.tx) * k; cam.ty += (h.y - cam.ty) * k; }
   }
   // band breakthroughs (MEGA): a band counts as conquered when it holds a real population
   if (bands.length) {
@@ -273,7 +300,7 @@ function onStats(s) {
       s.hist.forEach((c, k) => { const x = (k + 0.5) * bw; if (x > b.x0 && x < b.x1) n += c; });
       if (n > 1500) {
         bandsReached.add(i);
-        if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level);
+        if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level, showLevel(0));
       }
     });
   }
@@ -465,6 +492,7 @@ canvas.addEventListener('pointermove', (e) => {
   if (!drag) return;
   const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
   drag.moved = Math.max(drag.moved, Math.hypot(dx, dy));
+  if (drag.pan && drag.moved > 6 && follow) { follow = false; $('follow').classList.remove('on'); }
   if (drag.pan) { const d = toWorldDelta(dx, dy); cam.tx = drag.cx - d[0]; cam.ty = drag.cy - d[1]; cam.cx = cam.tx; cam.cy = cam.ty; }
 });
 const endPointer = (e) => {
@@ -481,6 +509,7 @@ canvas.addEventListener('pointerleave', (e) => { if (e.pointerType === 'mouse') 
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const k = Math.exp(-e.deltaY * 0.0015);
+  if (follow && k < 1 && cam.ts * k < baseScale * 1.2) setFollow(false);
   const [wx, wy] = toWorld(e.clientX, e.clientY);
   const ns = Math.min(Math.max(cam.ts * k, 0.15), 40);
   cam.ts = ns;
@@ -504,7 +533,8 @@ addEventListener('keydown', (e) => {
   else if (e.key >= '1' && e.key <= '6') setTool(TOOLS[+e.key - 1].id);
   else if (e.key === 'r' || e.key === 'R') startExperiment(exp);
   else if (e.key === 'h' || e.key === 'H') document.body.classList.toggle('zen');
-  else if (e.key === 'f' || e.key === 'F') fit();
+  else if (e.key === 'f' || e.key === 'F') { setFollow(false); fit(); }
+  else if (e.key === 't' || e.key === 'T') setFollow(!follow);
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
   else if (e.key === 'Escape') { closeInspect(); setTool('look'); }
