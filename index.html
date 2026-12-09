@@ -39,7 +39,7 @@
     <div class="stat"><label>Deaths / step</label><div id="sDeath" class="val">0</div></div>
   </div>
   <div class="chart">
-    <div class="chartHead"><label>Population by resistance</label><span id="legend"></span></div>
+    <div class="chartHead"><div class="tabs" id="chartTabs"><button data-c="muller" class="on">Lineages</button><button data-c="res">Resistance</button></div><span id="legend"></span></div>
     <canvas id="chart"></canvas>
   </div>
 </aside>
@@ -50,6 +50,7 @@
   <button class="x" id="inspClose" aria-label="Close">×</button>
   <label>Cell</label>
   <h3 id="iTitle">Lineage #1</h3>
+  <div class="isub" id="iGen"></div>
   <div class="irow"><span>Tolerates</span><b id="iTol">—</b></div>
   <div class="irow"><span>Growth fitness</span><b id="iFit">—</b></div>
   <div class="irow"><span>Length</span><b id="iLen">—</b></div>

@@ -104,12 +104,13 @@ function mulberry(a) { return () => { a |= 0; a = (a + 0x6D2B79F5) | 0; let t = 
 function seed(x, y, r, n, res = 0) { sim.queue({ mode: 5, x, y, r, n, res }); }
 
 let exp = EXPERIMENTS[0];
+let hiLin = 0, events = [], evGen = 0;
 let history = [], lastSample = 0, maxResSeen = 0, bandsReached = new Set(), lastDeaths = 0;
 function startExperiment(e) {
   exp = e;
   gradMarks = [];
   e.setup();
-  history = []; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
+  history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
   $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
   closeInspect();
   renderExpMenu();
@@ -270,11 +271,31 @@ function onStats(s) {
   }
   if (sim.steps - lastSample >= 24) {
     lastSample = sim.steps;
-    history.push({ step: sim.steps, res: s.res.slice(0, 10) });
-    if (history.length > 400) history = history.filter((_, i) => i % 2 === 0);
-    drawChart();
+    const pops = new Map();
+    const top = Math.min(s.linPop.length, s.lineages + 2);
+    for (let id = 0; id < top; id++) if (s.linPop[id]) pops.set(id, s.linPop[id]);
+    history.push({ step: sim.steps, res: s.res.slice(0, 10), pops, total: Math.max(1, s.alive) });
+    if (history.length > 360) history = history.filter((_, i) => i % 2 === 0);
+    syncEvents().then(drawChart);
   }
 }
+
+// lineage-birth events stream in from the GPU log
+let syncing = null;
+function syncEvents() {
+  const nEv = sim.stats?.events ?? 0;
+  if (syncing || nEv <= events.length) return syncing || Promise.resolve();
+  const from = events.length, gen = evGen;
+  syncing = sim.readEvents(from, nEv).then((ev) => { if (gen === evGen && events.length === from) events = events.concat(ev); syncing = null; });
+  return syncing;
+}
+
+let chartMode = 'muller';
+document.querySelectorAll('#chartTabs button').forEach((b) => b.onclick = () => {
+  chartMode = b.dataset.c;
+  document.querySelectorAll('#chartTabs button').forEach((x) => x.classList.toggle('on', x === b));
+  drawChart();
+});
 
 const chart = $('chart'), cctx = chart.getContext('2d');
 function drawChart() {
@@ -283,12 +304,17 @@ function drawChart() {
   cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   cctx.clearRect(0, 0, w, h);
   if (history.length < 2) return;
+  if (chartMode === 'muller') drawMuller(w, h); else drawStack(w, h);
+  cctx.strokeStyle = 'rgba(255,255,255,.08)';
+  cctx.beginPath(); cctx.moveTo(0, h - 0.5); cctx.lineTo(w, h - 0.5); cctx.stroke();
+}
+
+function drawStack(w, h) {
   let max = 1;
   for (const p of history) max = Math.max(max, p.res.reduce((a, b) => a + b, 0));
   const n = history.length;
   const X = (i) => (i / (n - 1)) * w;
   const Y = (v) => h - (v / max) * (h - 4);
-  // stacked areas: low resistance at the bottom
   const acc = new Array(n).fill(0);
   for (let r = 0; r < 10; r++) {
     const lo = acc.slice();
@@ -301,13 +327,67 @@ function drawChart() {
     cctx.fillStyle = css(r, 0.85);
     cctx.fill();
   }
-  cctx.strokeStyle = 'rgba(255,255,255,.08)';
-  cctx.beginPath(); cctx.moveTo(0, h - 0.5); cctx.lineTo(w, h - 0.5); cctx.stroke();
+}
+
+// Muller plot: each mutant lineage is drawn nested inside the lineage it arose from,
+// its thickness = its share of the population over time.
+function drawMuller(w, h) {
+  const ev = new Map(events.map((e) => [e.id, e]));
+  const canon = (id) => { const e = ev.get(id); return !e || e.parent === 0 ? 0 : id; };
+  const peak = new Map();
+  for (const s of history) for (const [id, c] of s.pops) {
+    const k = canon(id), f = c / s.total;
+    if (k && f > (peak.get(k) || 0)) peak.set(k, f);
+  }
+  const visible = (id) => id === 0 || (peak.get(id) || 0) >= 0.004;
+  const memo = new Map();
+  const up = (id) => {
+    if (memo.has(id)) return memo.get(id);
+    let k = canon(id), g = 0;
+    while (k !== 0 && !visible(k) && g++ < 64) k = canon(ev.get(k).parent);
+    memo.set(id, k); return k;
+  };
+  const kids = new Map([[0, []]]);
+  for (const id of peak.keys()) if (visible(id)) kids.set(id, kids.get(id) || []);
+  for (const id of kids.keys()) if (id !== 0) { const p = up(ev.get(id).parent); (kids.get(p) || kids.get(0)).push(id); }
+  for (const c of kids.values()) c.sort((a, b) => a - b);
+  const n = history.length, X = (i) => (i / (n - 1)) * w;
+  const lo = new Map(), hi = new Map();
+  for (const id of kids.keys()) { lo.set(id, new Float32Array(n)); hi.set(id, new Float32Array(n)); }
+  history.forEach((s, i) => {
+    const own = new Map();
+    for (const [id, c] of s.pops) { const k = up(id); own.set(k, (own.get(k) || 0) + c); }
+    const tot = new Map();
+    const sum = (id) => { let t = own.get(id) || 0; for (const c of kids.get(id)) t += sum(c); tot.set(id, t); return t; };
+    const T = sum(0) || 1;
+    const lay = (id, a) => {
+      lo.get(id)[i] = a; hi.get(id)[i] = a + tot.get(id);
+      let y = a + (own.get(id) || 0) / 2;
+      for (const c of kids.get(id)) { lay(c, y); y += tot.get(c); }
+    };
+    lay(0, 0);
+    for (const id of kids.keys()) { lo.get(id)[i] /= T; hi.get(id)[i] /= T; }
+  });
+  const draw = (id) => {
+    const a = lo.get(id), b = hi.get(id);
+    const res = id === 0 ? 0 : ev.get(id).res;
+    cctx.beginPath();
+    for (let i = 0; i < n; i++) cctx.lineTo(X(i), h - b[i] * h);
+    for (let i = n - 1; i >= 0; i--) cctx.lineTo(X(i), h - a[i] * h);
+    cctx.closePath();
+    const [r, g, bl] = resRGB(res);
+    const j = id === 0 ? 1 : 0.78 + ((id * 2654435761) >>> 0) % 1000 / 1000 * 0.3;
+    cctx.fillStyle = `rgba(${Math.min(255, r * j) | 0},${Math.min(255, g * j) | 0},${Math.min(255, bl * j) | 0},${id === 0 ? 0.22 : 0.92})`;
+    cctx.fill();
+    if (id !== 0) { cctx.strokeStyle = 'rgba(5,8,12,.55)'; cctx.lineWidth = 0.6; cctx.stroke(); }
+    if (hiLin && up(hiLin) === id && id !== 0) { cctx.strokeStyle = '#fff'; cctx.lineWidth = 1.4; cctx.stroke(); }
+    for (const c of kids.get(id)) draw(c);
+  };
+  draw(0);
 }
 
 // ---------- inspector ----------
-let hiLin = 0, events = [];
-function closeInspect() { $('inspect').classList.add('hidden'); hiLin = 0; }
+function closeInspect() { $('inspect').classList.add('hidden'); hiLin = 0; drawChart(); }
 $('inspClose').onclick = closeInspect;
 async function inspectAt(wx, wy) {
   const buf = await sim.readCells();
@@ -320,8 +400,7 @@ async function inspectAt(wx, wy) {
   }
   if (best < 0) { closeInspect(); return; }
   const res = u[best * 8 + 4] & 255, lin = u[best * 8 + 5], fit = f[best * 8 + 6], len = f[best * 8 + 3];
-  const nEv = sim.stats?.events ?? 0;
-  if (nEv > events.length) events = events.concat(await sim.readEvents(events.length, nEv));
+  await syncEvents(); await syncEvents();
   const byId = new Map(events.map((e) => [e.id, e]));
   hiLin = lin;
   $('iTitle').textContent = `Lineage #${lin}`;
@@ -331,9 +410,12 @@ async function inspectAt(wx, wy) {
   $('iLen').textContent = (len + 1).toFixed(1) + ' µm';
   const chain = [];
   let cur = byId.get(lin), guard = 0;
-  while (cur && guard++ < 40) { chain.push(cur); cur = byId.get(cur.parent); }
-  const rows = chain.map((e) => `<li><i style="background:${css(e.res)}"></i>#${e.id} → ${fmtX(tolOf(e.res))}<span>day ${(e.step * sim.params.dt / 24).toFixed(1)}</span></li>`);
-  rows.push(`<li><i style="background:${css(0)}"></i>ancestor · wild type<span>day 0</span></li>`);
+  while (cur && cur.parent !== 0 && guard++ < 40) { chain.push(cur); cur = byId.get(cur.parent); }
+  const dayOf = (st) => (st * sim.params.dt / 24).toFixed(1);
+  const rows = chain.map((e) => `<li><i style="background:${css(e.res)}"></i>mutant #${e.id} · ${fmtX(tolOf(e.res))}<span>day ${dayOf(e.step)}</span></li>`);
+  rows.push(`<li><i style="background:${css(0)}"></i>founder${cur ? ' #' + cur.id : ''} · wild type<span>day ${cur ? dayOf(cur.step) : '0'}</span></li>`);
+  $('iGen').textContent = chain.length ? `${chain.length} resistance mutation${chain.length > 1 ? 's' : ''} from the founder` : 'unmutated founder strain';
+  drawChart();
   $('iAnc').innerHTML = rows.join('');
   $('inspect').classList.remove('hidden');
 }

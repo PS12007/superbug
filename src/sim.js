@@ -1,4 +1,4 @@
-import { SIM, BIN, CAP, FIELD, MISC_HDR, EV_CAP, M } from './shaders.js';
+import { SIM, BIN, CAP, FIELD, MISC_HDR, EV_CAP, LIN_CAP, M } from './shaders.js';
 
 export const DEFAULTS = {
   dt: 0.05, mu: 0.0015, growth: 1.0, swim: 6.0, cost: 0.10, kN: 0.15,
@@ -31,9 +31,10 @@ export class Sim {
     this.grid = mk((this.nb * (CAP + 1) + this.nf) * 4, S | CD, 'grid');
     this.nut = [mk(this.nf * 4, S | CD, 'nutA'), mk(this.nf * 4, S | CD, 'nutB')];
     this.drug = mk(this.nf * 4, S | CD | CS, 'drug');
-    this.miscWords = MISC_HDR + maxCells + EV_CAP * 4;
+    this.linPopOff = MISC_HDR + maxCells + EV_CAP * 4;
+    this.miscWords = this.linPopOff + LIN_CAP;
     this.misc = mk(this.miscWords * 4, S | CD | CS, 'misc');
-    this.staging = mk(MISC_HDR * 4, GPUBufferUsage.MAP_READ | CD, 'staging');
+    this.staging = mk((MISC_HDR + LIN_CAP) * 4, GPUBufferUsage.MAP_READ | CD, 'staging');
 
     const entries = [{ binding: 0, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'uniform' } }];
     for (let b = 1; b <= 7; b++) entries.push({ binding: b, visibility: GPUShaderStage.COMPUTE, buffer: { type: 'storage' } });
@@ -126,7 +127,7 @@ export class Sim {
     }
     for (let s = 0; s < steps; s++) {
       pass.setBindGroup(0, this.bg[this.parity]);
-      pass.setPipeline(this.p.clearBins); pass.dispatchWorkgroups(wg(Math.max(this.nb, 64)));
+      pass.setPipeline(this.p.clearBins); pass.dispatchWorkgroups(wg(Math.max(this.nb, LIN_CAP)));
       pass.setPipeline(this.p.binCells); pass.dispatchWorkgroups(wg(this.maxCells));
       pass.setPipeline(this.p.forces); pass.dispatchWorkgroups(wg(this.maxCells, 128));
       pass.setPipeline(this.p.life); pass.dispatchWorkgroups(wg(this.maxCells));
@@ -140,6 +141,7 @@ export class Sim {
     let read = false;
     if (!this.pendingRead && steps > 0) {
       enc.copyBufferToBuffer(this.misc, 0, this.staging, 0, MISC_HDR * 4);
+      enc.copyBufferToBuffer(this.misc, this.linPopOff * 4, this.staging, MISC_HDR * 4, LIN_CAP * 4);
       read = true;
     }
     dev.queue.submit([enc.finish()]);
@@ -155,6 +157,7 @@ export class Sim {
           count: a[M.COUNT], lineages: a[M.LIN] - 1, events: a[M.EV],
           alive: a[M.ALIVE], births: a[M.BIRTH], deaths: a[M.DEATH], growing: a[M.GROWING],
           hist: Array.from(a.subarray(M.HIST, M.HIST + 32)),
+          linPop: a.subarray(MISC_HDR, MISC_HDR + LIN_CAP),
           res: Array.from(a.subarray(M.RES0, M.RES0 + 16)),
         };
         this.onStats?.(this.stats);

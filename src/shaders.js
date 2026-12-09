@@ -5,6 +5,7 @@ export const CAP = 32;       // max cells remembered per bin
 export const FIELD = 2;      // world units per nutrient/drug texel
 export const MISC_HDR = 64;  // misc[0..64): counters + stats
 export const EV_CAP = 16384; // lineage-birth events kept
+export const LIN_CAP = 8192; // per-lineage population counters
 
 // misc layout
 export const M = {
@@ -20,6 +21,8 @@ const CAP: u32 = ${CAP}u;
 const FIELD: f32 = ${FIELD}.0;
 const HDR: u32 = ${MISC_HDR}u;
 const EV_CAP: u32 = ${EV_CAP}u;
+const LIN_CAP: u32 = ${LIN_CAP}u;
+fn linPopIdx(l: u32) -> u32 { return HDR + p.maxCells + EV_CAP * 4u + min(l, LIN_CAP - 1u); }
 const PI: f32 = 3.14159265;
 
 struct P {
@@ -98,6 +101,7 @@ export const SIM = HEADER + /* wgsl */`
   let i = g.x;
   if (i < nb()) { atomicStore(&grid[i], 0u); }
   if (i >= 8u && i < 64u) { atomicStore(&misc[i], 0u); }
+  if (i < LIN_CAP) { atomicStore(&misc[linPopIdx(i)], 0u); }
 }
 
 // ---- 2. bin cells ----
@@ -229,6 +233,7 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   atomicAdd(&misc[16u + min(res, 15u)], 1u);
   if (gr > 0.05 * p.growth) { atomicAdd(&misc[11], 1u); }
   atomicAdd(&misc[32u + min(u32(c.pos.x / p.W * 32.0), 31u)], 1u);
+  atomicAdd(&misc[linPopIdx(c.lin)], 1u);
   cells[i] = c;
 }
 
@@ -473,7 +478,10 @@ struct O {
   // growing cells blaze (HDR -> bloom); the starving interior settles to a dim glow
   let gro = smoothstep(0.02, 0.7, c.grow);
   var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (mix(0.13, 0.42, smoothstep(3.0, 0.9, v.scale)) + 0.5 * gro + 1.6 * gro * gro);
-  if (v.hiLin != 0u && c.lin != v.hiLin) { col *= 0.18; }
+  if (v.mode == 1u) { col = base * (0.32 + 0.4 * gro + 1.3 * gro * gro); }
+  if (v.hiLin != 0u) {
+    if (c.lin == v.hiLin) { col = max(base * 1.6, col * 2.0); } else { col *= 0.14; }
+  }
   o.col = col;
   return o;
 }
