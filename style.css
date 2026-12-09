@@ -202,3 +202,23 @@ body.zen #stats, body.zen #dock, body.zen #brand { opacity: 0; pointer-events: n
 #story p { transition: opacity .35s; }
 body.zen #story { opacity: 0; }
 @media (max-width: 1100px) { #story { display: none; } }
+
+/* ---------- challenge ---------- */
+#chHud { display: none; position: fixed; top: 18px; left: 50%; transform: translateX(-50%); width: 320px; padding: 12px 14px; border-radius: 14px; background: var(--panel); backdrop-filter: blur(18px); border: 1px solid rgba(255,74,122,.35); box-shadow: 0 20px 60px rgba(0,0,0,.45); }
+body.challenge #chHud { display: block; }
+body.challenge #toasts { top: 112px; }
+body.challenge #story { display: none; }
+.chRow { display: flex; justify-content: space-between; align-items: baseline; font-size: 12px; color: var(--dim); }
+.chRow label { font-size: 10.5px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent); }
+#chLeft, #chDay { font-family: var(--mono); color: var(--text); }
+.chBar { height: 8px; border-radius: 4px; background: rgba(255,255,255,.06); margin: 8px 0; overflow: hidden; }
+.chBar i { display: block; height: 100%; width: 100%; border-radius: 4px; background: linear-gradient(90deg, #ff4a7a, #ff9a5a); transition: width .15s; }
+#chEnd { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(5,7,10,.55); z-index: 10; }
+#chStats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin: 18px 0 20px; }
+#chStats div { background: rgba(255,255,255,.04); border-radius: 12px; padding: 12px; }
+#chStats b { display: block; font-family: var(--mono); font-size: 22px; }
+#chStats span { font-size: 11.5px; color: var(--dim); }
+.chBtns { display: flex; gap: 10px; }
+.cta.ghost { background: rgba(255,255,255,.07); color: var(--text); }
+.cta.ghost:hover { background: rgba(255,255,255,.12); }
+@media (max-width: 700px) { #chHud { top: auto; bottom: 84px; width: calc(100vw - 16px); } body.challenge #toasts { top: auto; bottom: 170px; } }

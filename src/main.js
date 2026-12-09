@@ -101,6 +101,15 @@ const EXPERIMENTS = [
     setup() { bands = []; sim.reset(); seed(sim.W / 2, sim.H / 2, 10, 300); },
   },
   {
+    id: 'challenge', name: 'Challenge: contain it', desc: 'An outbreak in the middle of the plate. You have a limited supply of antibiotic. Stop it reaching either end for 20 days.',
+    setup() {
+      bands = []; sim.reset();
+      seed(sim.W / 2, sim.H / 2, 12, 260);
+      // real infections carry standing variation: a few partly-resistant cells
+      seed(sim.W / 2 - 6, sim.H / 2 + 4, 4, 12, 2); seed(sim.W / 2 + 6, sim.H / 2 - 4, 4, 12, 2);
+    },
+  },
+  {
     id: 'blank', name: 'Blank plate', desc: 'Empty agar. Paint your own antibiotic maze, seed bacteria, and see if they escape.',
     setup() { bands = []; sim.reset(); },
   },
@@ -123,6 +132,57 @@ function startExperiment(e) {
   $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
   closeInspect();
   renderExpMenu();
+  startChallenge(e.id === 'challenge');
+}
+
+// ---------- challenge mode ----------
+const CH = { budget: 100, days: 20 };
+let ch = null, muBefore = 0;
+const DOSE_COST = { 1: 1, 10: 2, 100: 4, 1000: 8 };
+function startChallenge(on) {
+  document.body.classList.toggle('challenge', on);
+  $('chEnd').classList.add('hidden');
+  setPaused(false);
+  if (on && !ch) { muBefore = sim.params.mu; sim.params.mu = Math.max(sim.params.mu, 0.004); }
+  if (!on && ch && muBefore) { sim.params.mu = muBefore; muBefore = 0; }
+  ch = on ? { left: CH.budget, over: false, last: null, used: { 1: 0, 10: 0, 100: 0, 1000: 0 } } : null;
+  if (on) { setTool('drug'); drugLevel = 100; setTool('drug'); setPaused(false); toast('Paint antibiotic to stop the outbreak reaching either end of the plate', '#ff4a7a'); }
+  updateChallenge();
+}
+function updateChallenge() {
+  if (!ch) return;
+  $('chFill').style.width = Math.max(0, ch.left / CH.budget * 100) + '%';
+  $('chLeft').textContent = Math.max(0, ch.left).toFixed(0) + '%';
+  $('chDay').textContent = `Day ${Math.min(day(), CH.days).toFixed(1)} / ${CH.days}`;
+}
+function challengeCost(x, y) {
+  // cost = painted area x dose weight; a fresh dab costs its full disc
+  const r = brushR, last = ch.last;
+  const area = last ? 2 * r * Math.min(Math.hypot(x - last[0], y - last[1]), 2 * r) : Math.PI * r * r * 0.5;
+  ch.last = [x, y];
+  return area * DOSE_COST[drugLevel] / 4000;
+}
+function endChallenge(won, why) {
+  if (!ch || ch.over) return;
+  ch.over = true; setPaused(true);
+  const used = 100 - Math.max(0, ch.left);
+  $('chTitle').textContent = won ? 'Contained.' : 'It escaped.';
+  $('chTitle').style.color = won ? 'var(--cyan)' : 'var(--accent)';
+  let top = 0; const s = sim.stats;
+  if (s) for (let r = 15; r >= 0; r--) if (s.res[r] >= 25) { top = r; break; }
+  $('chWhy').innerHTML = why;
+  $('chStats').innerHTML = `<div><b>${day().toFixed(1)}</b><span>days</span></div><div><b>${used.toFixed(0)}%</b><span>antibiotic used</span></div><div><b style="color:${css(top)}">${fmtX(tolOf(top))}</b><span>top resistance</span></div>`;
+  ch.result = `${won ? 'I contained' : 'I could not contain'} the superbug in ${day().toFixed(1)} days using ${used.toFixed(0)}% of my antibiotic. Resistance reached ${fmtX(tolOf(top))} the lethal dose.`;
+  $('chEnd').classList.remove('hidden');
+}
+function checkChallenge(s) {
+  if (!ch || ch.over) return;
+  updateChallenge();
+  if (s.hist[0] + s.hist[31] > 40) {
+    let top = 0; for (let r = 15; r >= 0; r--) if (s.res[r] >= 25) { top = r; break; }
+    endChallenge(false, top >= 1 ? `The bacteria reached the edge of the plate, carrying resistance up to <b>${fmtX(tolOf(top))}</b> the lethal dose. Weak or patchy doses kill the sensitive cells and leave the space to the resistant ones.` : 'The bacteria reached the edge of the plate. Build a wall they cannot cross, all the way from top to bottom.');
+  } else if (s.alive === 0) endChallenge(true, 'Eradicated: not a single cell left. Strong, complete doses leave nothing to evolve.');
+  else if (day() >= CH.days) endChallenge(true, `You held the outbreak for ${CH.days} days. In real life, this is why doctors say to finish the full course: a dose that is too weak or stops too early selects for resistance.`);
 }
 
 // ---------- UI construction ----------
@@ -213,6 +273,11 @@ document.addEventListener('pointerdown', (e) => {
   for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
+$('chAgain').onclick = () => startExperiment(exp);
+$('chShare').onclick = async () => {
+  const text = `${ch?.result ?? ''} Try it: ${location.origin + location.pathname}`;
+  try { await navigator.clipboard.writeText(text); toast('Copied to clipboard'); } catch { prompt('Copy this:', text); }
+};
 $('follow').onclick = () => setFollow(!follow);
 $('play').onclick = () => setPaused(!paused);
 function setPaused(p) { paused = p; document.body.classList.toggle('paused', p); }
@@ -329,6 +394,7 @@ function onStats(s) {
     });
   }
   narrate();
+  checkChallenge(s);
   if (sim.steps - lastSample >= 24) {
     lastSample = sim.steps;
     const pops = new Map();
@@ -522,6 +588,7 @@ canvas.addEventListener('pointermove', (e) => {
 });
 const endPointer = (e) => {
   touches.delete(e.pointerId);
+  if (ch) ch.last = null;
   if (pinch) { if (touches.size === 0) pinch = null; drag = null; painting = false; return; }
   if (e.type === 'pointerup' && drag && drag.pan && drag.moved < 6 && tool === 'look' && e.button === 0) inspectAt(...toWorld(e.clientX, e.clientY));
   drag = null; painting = false;
@@ -545,6 +612,13 @@ let lastPaint = 0;
 function paint() {
   if (!painting || !pointer.in) return;
   const [x, y] = toWorld(pointer.x, pointer.y);
+  if (ch) {
+    if (ch.over) return;
+    if (tool !== 'drug') { painting = false; toast('Only antibiotic is allowed in the challenge', '#ff4a7a'); return; }
+    if (ch.left <= 0) { painting = false; toast('Out of antibiotic', '#ff4a7a'); return; }
+    ch.left -= challengeCost(x, y);
+    updateChallenge();
+  }
   if (tool === 'drug') sim.queue({ mode: 1, x, y, r: brushR, amt: drugLevel });
   else if (tool === 'wash') sim.queue({ mode: 2, x, y, r: brushR });
   else if (tool === 'food') sim.queue({ mode: 3, x, y, r: brushR, amt: 1.2 });

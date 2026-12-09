@@ -92,6 +92,7 @@ export class Sim {
     this.drugCPU = drug || new Float32Array(this.nf);
     q.writeBuffer(this.drug, 0, this.drugCPU);
     this.parity = 0; this.steps = 0; this.stats = null; this.ops = [];
+    this.gen = (this.gen || 0) + 1;
     this.seed = (Math.random() * 2 ** 32) >>> 0;
   }
 
@@ -147,11 +148,12 @@ export class Sim {
     dev.queue.submit([enc.finish()]);
     if (read) {
       this.pendingRead = true;
-      const at = this.steps;
+      const at = this.steps, gen = this.gen;
       this.staging.mapAsync(GPUMapMode.READ).then(() => {
         const a = new Uint32Array(this.staging.getMappedRange().slice(0));
         this.staging.unmap();
         this.pendingRead = false;
+        if (gen !== this.gen) return; // stale: from before a reset
         this.stats = {
           step: at,
           count: a[M.COUNT], lineages: a[M.LIN] - 1, events: a[M.EV],

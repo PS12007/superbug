@@ -47,6 +47,12 @@ Two things fall out that match the evolutionary intuition:
 - **Supply of mutants is the bottleneck.** Quadrupling the mutation rate cuts the time to 1000× by about a third; cutting it 5× more than doubles it.
 - **Rare mutations make evolution unpredictable.** At the lowest rate, two identical runs reached the 10× band on day 6.5 and day 24.1: whether the right mutant shows up at the front at the right moment is a matter of luck. At high rates the runs become almost deterministic.
 
+## Challenge: contain it
+
+An outbreak starts mid-plate, carrying a few partly resistant cells (as real infections do). You get a limited antibiotic supply (cost = painted area × dose) and must keep the bacteria off both ends of the plate for 20 days.
+
+Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply), while two cheaper, wider **10×** walls are breached on **day 6.9** by a lineage that evolved up to **158×** resistance in the walls' soft edges. Weak doses don't just fail; they *train* the bug.
+
 ## Controls
 
 | | |
