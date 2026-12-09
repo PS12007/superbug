@@ -833,6 +833,7 @@ a11y();
   bindSlider('cost', () => sim.params.cost, (v) => { sim.params.cost = v; }, (v) => `${Math.round(v * 100)}% slower`);
   bindSlider('swim', () => sim.params.swim, (v) => { sim.params.swim = v; }, (v) => v.toFixed(1));
   bindSlider('yield', () => 0.4 / sim.params.yieldK, (v) => { sim.params.yieldK = 0.4 / v; }, (v) => `${Math.round(v * 100)}%`);
+  const skipIntro = new URLSearchParams(location.search).has('go'); // read before syncURL rewrites the address
   urlDefaults = { ...sim.params };
   const shared = applyURL();
   const exact = { ...sim.params };
@@ -844,7 +845,7 @@ a11y();
   const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
   $('start').onclick = go;
   $('startCh').onclick = () => { chLevel = 0; go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
-  if (new URLSearchParams(location.search).has('go') || shared.any) go();
+  if (skipIntro || shared.any) go();
   $('copyLink').onclick = copyLink;
   window.superbug = { setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();
