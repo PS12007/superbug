@@ -48,11 +48,13 @@ export class Recorder {
   }
 
   // single still frame -> PNG
-  snapshot(caption) {
+  snapshot(caption, crop) {
     const cv = document.createElement('canvas');
-    cv.width = this.gl.width; cv.height = this.gl.height;
+    const [sx, sy, sw, sh] = crop || [0, 0, this.gl.width, this.gl.height];
+    cv.width = Math.round(sw); cv.height = Math.round(sh);
     const c = cv.getContext('2d');
-    c.drawImage(this.gl, 0, 0); c.drawImage(this.overlay, 0, 0);
+    c.fillStyle = '#05070a'; c.fillRect(0, 0, cv.width, cv.height);
+    c.drawImage(this.gl, sx, sy, sw, sh, 0, 0, sw, sh); c.drawImage(this.overlay, sx, sy, sw, sh, 0, 0, sw, sh);
     drawCaption(c, cv.width, cv.height, caption);
     cv.toBlob((b) => {
       const a = document.createElement('a');

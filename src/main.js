@@ -205,6 +205,11 @@ function endChallenge(won, why) {
   $('chNext').classList.toggle('hidden', !won || chLevel >= CH_LEVELS.length - 1);
   $('chKicker').textContent = `Challenge · level ${chLevel + 1} of ${CH_LEVELS.length}`;
   ch.result = `Superbug level ${chLevel + 1} (${CH_LEVELS[chLevel].name}): ${won ? 'I contained' : 'I could not contain'} the superbug in ${day().toFixed(1)} days using ${used.toFixed(0)}% of my antibiotic. Resistance reached ${fmtX(tolOf(top))} the lethal dose.`;
+  ch.card = {
+    sub: `Challenge level ${chLevel + 1} · ${CH_LEVELS[chLevel].name} · day ${day().toFixed(1)} · ${used.toFixed(0)}% antibiotic used`,
+    big: won ? 'CONTAINED' : 'ESCAPED', small: `resistance reached ${fmtX(tolOf(top))} the lethal dose`,
+    color: won ? '#5ff2d5' : '#ff4a7a',
+  };
   $('chEnd').classList.remove('hidden');
 }
 function checkChallenge(s) {
@@ -315,6 +320,7 @@ $('aboutClose').onclick = toggleAbout;
 $('helpBtn').onclick = () => $('help').classList.toggle('hidden');
 $('help').onclick = (e) => { if (e.target.id === 'help') $('help').classList.add('hidden'); };
 $('chAgain').onclick = () => startExperiment(exp);
+$('chSave').onclick = () => { if (ch?.card) snapReq = ch.card; };
 $('chNext').onclick = () => { chLevel = Math.min(chLevel + 1, CH_LEVELS.length - 1); startExperiment(exp); };
 $('chShare').onclick = async () => {
   const text = `${ch?.result ?? ''} Try it: ${location.origin + location.pathname}`;
@@ -724,6 +730,18 @@ function drawOverlay() {
 }
 
 // ---------- capture ----------
+// a 16:9 crop around the plate (device pixels), leaving room at the bottom for the caption
+function plateCrop() {
+  const pts = [toScreen(0, 0), toScreen(sim.W, sim.H)];
+  let x0 = Math.min(pts[0][0], pts[1][0]), x1 = Math.max(pts[0][0], pts[1][0]);
+  let y0 = Math.min(pts[0][1], pts[1][1]), y1 = Math.max(pts[0][1], pts[1][1]);
+  const pw = x1 - x0 + 80, ph = y1 - y0 + 220;
+  let w = Math.max(pw, ph * 16 / 9), h = w * 9 / 16;
+  const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 + 40;
+  w = Math.min(w, W); h = Math.min(h, H);
+  const left = Math.max(0, Math.min(W - w, cx - w / 2)), top = Math.max(0, Math.min(H - h, cy - h / 2));
+  return [left * DPR, top * DPR, w * DPR, h * DPR];
+}
 const recorder = new Recorder(canvas, overlay);
 function caption() {
   const s = sim.stats;
@@ -773,7 +791,7 @@ function loop(now) {
   renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot });
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
-  if (snapReq) { snapReq = false; recorder.snapshot(caption()); }
+  if (snapReq) { recorder.snapshot(snapReq === true ? caption() : snapReq, snapReq === true ? null : plateCrop()); snapReq = false; }
   requestAnimationFrame(loop);
 }
 
