@@ -1,7 +1,19 @@
 // Lineage charts for the stats panel: a stacked resistance area chart and a Muller plot.
 import { resRGB, css } from './palette.js';
 
-let chart, cctx;
+let chart, cctx, layout = null;
+
+// What lineage is under (x, y) in chart pixels? Deepest band wins (children sit inside parents).
+export function mullerHit(x, y) {
+  if (!layout) return null;
+  const { order, lo, hi, n, w, h, ev } = layout;
+  const i = Math.max(0, Math.min(n - 1, Math.round((x / w) * (n - 1))));
+  const f = 1 - y / h;
+  let hit = null;
+  for (const id of order) if (f >= lo.get(id)[i] && f <= hi.get(id)[i]) hit = id;
+  if (hit === null) return null;
+  return { id: hit, i, share: hi.get(hit)[i] - lo.get(hit)[i], res: hit === 0 ? 0 : ev.get(hit).res };
+}
 // s = { history, events, hiLin, mode, dpr }
 export function drawChart(el, s) {
   if (chart !== el) { chart = el; cctx = el.getContext('2d'); }
@@ -11,6 +23,7 @@ export function drawChart(el, s) {
   cctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   cctx.clearRect(0, 0, w, h);
   if (history.length < 2) return;
+  layout = null;
   if (s.mode === 'muller') drawMuller(w, h, history, events, hiLin); else drawStack(w, h, history);
   cctx.strokeStyle = 'rgba(255,255,255,.08)';
   cctx.beginPath(); cctx.moveTo(0, h - 0.5); cctx.lineTo(w, h - 0.5); cctx.stroke();
@@ -75,7 +88,10 @@ function drawMuller(w, h, history, events, hiLin) {
     lay(0, 0);
     for (const id of kids.keys()) { lo.get(id)[i] /= T; hi.get(id)[i] /= T; }
   });
+  const order = [];
+  layout = { order, lo, hi, n, w, h, ev };
   const draw = (id) => {
+    order.push(id);
     const a = lo.get(id), b = hi.get(id);
     const res = id === 0 ? 0 : ev.get(id).res;
     cctx.beginPath();

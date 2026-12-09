@@ -5,7 +5,7 @@ import { Sound } from './audio.js';
 const sound = new Sound();
 
 import { resRGB, css } from './palette.js';
-import { drawChart as renderChart } from './charts.js';
+import { drawChart as renderChart, mullerHit } from './charts.js';
 const tolOf = (res) => 0.5 * Math.pow(Math.sqrt(10), res);
 const fmtX = (v) => v >= 100 ? `${Math.round(v)}×` : v >= 10 ? `${v.toFixed(0)}×` : `${v.toFixed(1)}×`;
 const fmtN = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : n.toLocaleString();
@@ -568,12 +568,16 @@ async function inspectAt(wx, wy) {
   if (best < 0) { closeInspect(); return; }
   const res = u[best * 8 + 4] & 255, lin = u[best * 8 + 5], fit = f[best * 8 + 6], len = f[best * 8 + 3];
   await syncEvents(); await syncEvents();
+  showLineage(lin, res, { fit, len });
+}
+// open the inspector on a lineage; cell = the clicked cell's own traits, if there is one
+function showLineage(lin, res, cell) {
   const byId = new Map(events.map((e) => [e.id, e]));
   $('iTitle').textContent = `Lineage #${lin}`;
   $('iTitle').style.color = css(res);
   $('iTol').textContent = fmtX(tolOf(res)) + ' MIC';
-  $('iFit').textContent = Math.round(fit * 100) + '%';
-  $('iLen').textContent = (len + 1).toFixed(1) + ' µm';
+  $('iFit').textContent = cell ? Math.round(cell.fit * 100) + '%' : '—';
+  $('iLen').textContent = cell ? (cell.len + 1).toFixed(1) + ' µm' : '—';
   const chain = [];
   let cur = byId.get(lin), guard = 0;
   while (cur && cur.parent !== 0 && guard++ < 40) { chain.push(cur); cur = byId.get(cur.parent); }
@@ -586,6 +590,26 @@ async function inspectAt(wx, wy) {
   $('iAnc').querySelectorAll('li').forEach((li) => li.onclick = () => { if (+li.dataset.id) focusClade(+li.dataset.id); });
   focusClade(lin);
   $('inspect').classList.remove('hidden');
+}
+
+// hover the Muller plot to identify a lineage; click to light up its family on the plate
+{
+  const ch = $('chart'), tip = $('chartTip');
+  const at = (e) => { const r = ch.getBoundingClientRect(); return chartMode === 'muller' ? mullerHit(e.clientX - r.left, e.clientY - r.top) : null; };
+  ch.addEventListener('pointermove', (e) => {
+    const hit = at(e);
+    if (!hit) { tip.classList.add('hidden'); ch.style.cursor = ''; return; }
+    const d = (history[hit.i].step * sim.params.dt / 24).toFixed(1);
+    tip.innerHTML = hit.id === 0
+      ? `<b>Wild type</b> · ${Math.round(hit.share * 100)}% <span>day ${d}</span>`
+      : `<i style="background:${css(hit.res)}"></i><b>#${hit.id}</b> · ${fmtX(tolOf(hit.res))} · ${hit.share < 0.01 ? '<1' : Math.round(hit.share * 100)}% <span>day ${d}</span>`;
+    const r = ch.getBoundingClientRect();
+    tip.classList.remove('hidden');
+    tip.style.left = Math.max(0, Math.min(e.clientX - r.left - tip.offsetWidth / 2, r.width - tip.offsetWidth)) + 'px';
+    ch.style.cursor = hit.id ? 'pointer' : '';
+  });
+  ch.addEventListener('pointerleave', () => tip.classList.add('hidden'));
+  ch.addEventListener('click', (e) => { const hit = at(e); if (hit?.id) showLineage(hit.id, hit.res, null); });
 }
 
 // ---------- input ----------
