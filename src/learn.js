@@ -147,6 +147,7 @@ export function createLearn(G) {
     { id: 'inspect', text: 'Click a bacterium to see its family', lesson: 'Every mutant carries its whole history: a chain of lucky mistakes.' },
     { id: 'labels', text: 'Turn on the labels (E)', lesson: 'Labels point at what is happening right now. Turn them off any time.' },
     { id: 'question', text: 'Ask a question (What\'s this?)', lesson: 'Every question has a "Show me" button that flies you to the answer.' },
+    { id: 'look', text: 'Try a different look (L)', lesson: 'Same bacteria, same maths: only the way the GPU paints them changes.' },
     { id: 'lens', text: 'Look through the microscope (Z)', lesson: 'Up close you can see every rod-shaped cell, and the red ones dying.' },
     { id: 'paint', text: 'Paint antibiotic in front of the colony', lesson: 'Strong, complete doses stop them. Weak ones only stop the weak cells.' },
     { id: 'follow', text: 'Follow the toughest mutants (T)', lesson: 'The toughest cells are usually right at the front, where the food is.' },

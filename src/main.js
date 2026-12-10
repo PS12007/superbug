@@ -395,14 +395,14 @@ function renderExpMenu() {
   m.querySelectorAll('.exp').forEach((b) => b.onclick = () => { m.classList.add('hidden'); startExperiment(EXPERIMENTS.find((e) => e.id === b.dataset.id)); setFollow(false); fit(); });
 }
 function togglePop(id, anchor) {
-  for (const p of ['expMenu', 'tune', 'learnPop']) if (p !== id) $(p).classList.add('hidden');
+  for (const p of ['expMenu', 'tune', 'learnPop', 'lookPop']) if (p !== id) $(p).classList.add('hidden');
   const el = $(id); el.classList.toggle('hidden');
   if (!el.classList.contains('hidden')) placePop(el, anchor);
 }
 $('expBtn').onclick = (e) => { e.stopPropagation(); togglePop('expMenu', $('expBtn')); };
 $('tuneBtn').onclick = (e) => { e.stopPropagation(); togglePop('tune', $('tuneBtn')); };
 document.addEventListener('pointerdown', (e) => {
-  for (const p of ['expMenu', 'tune', 'learnPop']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn,#explainBtn')) $(p).classList.add('hidden');
+  for (const p of ['expMenu', 'tune', 'learnPop', 'lookPop']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn,#explainBtn,#lookBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
 const soundUI = () => $('soundBtn').classList.toggle('muted', !sound.on);
@@ -440,6 +440,7 @@ function syncURL() {
   if (!urlDefaults) return;
   const q = new URLSearchParams();
   if (exp.id !== 'mega') q.set('exp', exp.id);
+  if (look) q.set('look', LOOKS[look].id);
   if (exp.id === 'challenge') q.set('level', chLevel + 1);
   else for (const [k, p] of Object.entries(URL_KEYS)) {
     const v = sim.params[p];
@@ -457,6 +458,8 @@ function applyURL() {
     sim.params[p] = k === 'food' ? 0.4 / Math.min(Math.max(v, 0.3), 2.5) : k === 'mu' ? Math.min(Math.max(v, 1e-5), 0.05) : Math.min(v, k === 'cost' ? 0.6 : 20);
     any = true;
   }
+  const lk = LOOKS.findIndex((l) => l.id === q.get('look'));
+  if (lk > 0) setLook(lk, true);
   const lv = parseInt(q.get('level'), 10);
   if (lv >= 1 && lv <= CH_LEVELS.length) chLevel = lv - 1;
   const e = EXPERIMENTS.find((x) => x.id === q.get('exp'));
@@ -838,6 +841,7 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'e' || e.key === 'E') learn?.setLabels(!learn.labels);
   else if (e.key === 'c' || e.key === 'C') learn?.setCine(!learn.cine);
   else if (e.key === 'g' || e.key === 'G') learn?.startTour();
+  else if (e.key === 'l' || e.key === 'L') setLook(look + (e.shiftKey ? -1 : 1));
   else if (e.key === 'ArrowRight' && learn?.touring) $('tNext').click();
   else if (e.key === 'ArrowLeft' && learn?.touring) $('tBack').click();
   else if (e.key === 'Escape') {
@@ -999,6 +1003,36 @@ function drawSparks(now) {
   octx.restore();
 }
 
+// ---------- looks: the same simulation, rendered six different ways ----------
+const LOOKS = [
+  { id: 'neon', name: 'Neon', desc: 'glowing, the default' },
+  { id: 'fluorescence', name: 'Fluorescence', desc: 'through a microscope eyepiece' },
+  { id: 'lab', name: 'Lab', desc: 'stained cells, bright-field' },
+  { id: 'relief', name: '3D relief', desc: 'colonies as a landscape' },
+  { id: 'thermal', name: 'Thermal', desc: 'heat camera' },
+  { id: 'motion', name: 'Motion', desc: 'only what moves glows' },
+];
+let look = 0;
+function setLook(i, quiet) {
+  look = (i + LOOKS.length) % LOOKS.length;
+  for (let k = 0; k < LOOKS.length; k++) document.body.classList.toggle('look' + k, k === look);
+  document.body.classList.toggle('scope', look === 1 || look === 2);
+  $('lookName').textContent = LOOKS[look].name;
+  $('looks').querySelectorAll('.lk').forEach((b) => b.classList.toggle('on', +b.dataset.l === look));
+  if (!quiet) { toast(`Look: <b>${LOOKS[look].name}</b> · ${LOOKS[look].desc}`, '#5ff2d5'); Q('look'); }
+  syncURL();
+}
+$('looks').innerHTML = LOOKS.map((l, i) => `<button class="lk" data-l="${i}"><i></i><b>${l.name}</b><span>${l.desc}</span></button>`).join('');
+$('looks').querySelectorAll('.lk').forEach((b) => b.onclick = () => setLook(+b.dataset.l));
+$('lookBtn').onclick = (e) => { e.stopPropagation(); togglePop('lookPop', $('lookBtn')); };
+function scaleBar() {
+  if (look !== 1 && look !== 2) return;
+  const pxPerUm = cam.scale;
+  const um = [1, 2, 5, 10, 20, 50, 100, 200, 500].find((u) => u * pxPerUm >= 70) || 500;
+  $('sbBar').style.width = Math.round(um * pxPerUm) + 'px';
+  $('sbTxt').textContent = `${um} µm`;
+}
+
 // ---------- shockwaves ----------
 let waves = [];
 // world position, rgb 0..1, radius as a fraction of screen height, duration (s)
@@ -1050,7 +1084,8 @@ function loop(now) {
   }
   learn?.updateCine(now);
   learn?.updateTour();
-  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot, lens: learn?.cine ? null : lensView(), waves: liveWaves(now), shimmer: !reduceMotion.matches });
+  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot, lens: learn?.cine ? null : lensView(), waves: liveWaves(now), shimmer: !reduceMotion.matches, look });
+  scaleBar();
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
   if (snapReq) { recorder.snapshot(snapReq === true ? caption() : snapReq, snapReq === true ? null : plateCrop()); snapReq = false; }
@@ -1106,5 +1141,5 @@ a11y();
   $('startCh').onclick = () => { chLevel = 0; go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
   if (skipIntro || shared.any) go();
   $('copyLink').onclick = copyLink;
-  window.superbug = { learn, wave, setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
+  window.superbug = { learn, wave, setLook, setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();

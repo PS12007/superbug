@@ -80,6 +80,14 @@ try {
   });
   check('cinematic mode toggles with a caption', cine);
 
+  // every look renders (shader errors are caught by the final check)
+  const looks = await page.evaluate(async () => {
+    const sb = window.superbug; let n = 0;
+    for (let i = 0; i < 6; i++) { sb.setLook(i, true); await new Promise((r) => setTimeout(r, 400)); n++; }
+    sb.setLook(0, true); return n;
+  });
+  check('all six looks render', looks === 6);
+
   // mutation birthplaces are logged on the GPU and land inside the plate
   const born = await page.evaluate(async () => {
     const sb = window.superbug, ev = await sb.sim.readEvents(0, Math.min(sb.sim.stats.events, 400));

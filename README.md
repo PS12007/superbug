@@ -35,6 +35,19 @@ You don't need to know any biology. The short version: antibiotics kill bacteria
 
 New visuals: antibiotic now has a slow, flowing shimmer (brighter where it is stronger), big moments (a new resistance level, a band breakthrough, a challenge won or lost) send a **shockwave** across the screen that bends the image like a lens, and the image has a faint chromatic fringe toward the corners.
 
+## Six looks
+
+Same simulation, six different ways for the GPU to paint it (`L` to cycle, or the half-moon button). Each one is a different set of shaders, not just a colour swap:
+
+![Neon, Fluorescence, Lab, 3D relief, Thermal and Motion looks of the same growth front](docs/looks.png)
+
+- **Neon**: the default, with HDR glow and bloom.
+- **Fluorescence**: saturated self-lit cells on black, seen through a round microscope eyepiece, with a live µm scale bar.
+- **Lab**: a bright-field microscope. Gram-stained violet rods on cream agar, the drug a faint rose tint, no glow.
+- **3D relief**: the image's brightness becomes a height map, lit from the top-left with specular highlights, so each rod and colony stands up off the agar.
+- **Thermal**: brightness and glow mapped onto an inferno heat-camera palette. Dying cells burn white-hot.
+- **Motion**: a ping-pong buffer compares each frame with the last, so only what moves glows (swimmers, dividing and dying cells) and leaves a fading trail, while the still colony goes black.
+
 ## How it works
 
 Everything runs in WebGPU compute shaders — no libraries, no build step. On the development machine it sustains **~36 million cell updates per second** (≈200 sim steps/s over ~180k cells) at 60 fps, and still ~48 fps with half a million cells on screen; the in-app *How it works* panel (`I`) shows the live numbers for your machine.
@@ -108,6 +121,7 @@ Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply),
 | `E` | labels: what's happening right now |
 | `C` | cinematic mode |
 | `G` | guided tour |
+| `L` | change the look |
 | `Z` | microscope lens |
 | `M` | sound on / off |
 | `I` / `?` | how it works / shortcuts |
@@ -129,7 +143,7 @@ The address bar always describes the current experiment, and **Settings → Copy
 - [`?cost=0.3`](https://ps12007.github.io/superbug/?cost=0.3): MEGA-plate where resistance is expensive
 - [`?exp=challenge&level=4`](https://ps12007.github.io/superbug/?exp=challenge&level=4): jump straight to the Super-spreader level
 
-Keys: `exp` (mega, gradient, islands, open, course, challenge, blank), `level`, `mu`, `cost`, `swim`, `food`.
+Keys: `exp` (mega, gradient, islands, open, course, challenge, blank), `look` (fluorescence, lab, relief, thermal, motion), `level`, `mu`, `cost`, `swim`, `food`.
 
 ## Tests
 
@@ -149,6 +163,7 @@ PASS  inspector traces a cell  (Lineage #23)
 PASS  labels find points of interest  (front, starve, front, starve, mutant)
 PASS  guided tour runs to the end  (8 steps)
 PASS  cinematic mode toggles with a caption
+PASS  all six looks render
 PASS  mutation birthplaces are logged  (356 mutants)
 PASS  course: stopped early comes back, full course clears  (left 186698 · right 0)
 PASS  challenge: 1000x walls contain the outbreak  (Contained.)

@@ -371,7 +371,7 @@ struct V {
   scale: f32, time: f32, mode: u32, showField: u32,
   W: f32, H: f32, fW: u32, fH: u32,
   hiLin: u32, glow: f32, rot: f32, lensR: f32,
-  origin: vec2f, lensOn: f32, pad3: f32,
+  origin: vec2f, lensOn: f32, look: f32,
 };
 @group(0) @binding(0) var<uniform> v: V;
 fn toClip(w: vec2f) -> vec4f {
@@ -467,12 +467,25 @@ fn fsamp(w: vec2f) -> vec2f {
       agar += vec3f(0.30, 0.12, 0.20) * edge * 0.35;
     }
     if (glass) { agar = vec3f(0.16, 0.22, 0.28) + vec3f(0.2, 0.3, 0.4) * pow(vnoise(w * vec2f(0.05, 0.4) + vec2f(0.0, v.time * 0.2)), 3.0); }
+    if (v.look == 1.0) {
+      // fluorescence: black field, the drug only a faint blue haze
+      agar = vec3f(0.003, 0.004, 0.008) + vec3f(0.01, 0.02, 0.06) * lv * f32(v.showField);
+      if (glass) { agar = vec3f(0.03, 0.05, 0.08); }
+    } else if (v.look == 2.0) {
+      // bright-field: cream agar, darker where eaten, rose where the drug is
+      agar = vec3f(0.80, 0.74, 0.60) * (0.88 + 0.12 * clamp(s.x, 0.0, 1.0));
+      if (v.showField == 1u) { agar = mix(agar, vec3f(0.86, 0.62, 0.66), smoothstep(0.0, 0.05, lv) * (0.25 + 0.45 * lv)); }
+      agar *= 0.97 + 0.06 * vnoise(w * 0.08);
+      if (glass) { agar = vec3f(0.92, 0.95, 0.97); }
+    } else if (v.look == 4.0) {
+      agar = vec3f(0.01) + vec3f(0.015) * lv * f32(v.showField);
+    }
     // fine agar grain
     let gr = fract(sin(dot(floor(w * 2.0), vec2f(12.9898, 78.233))) * 43758.5453);
-    agar += (gr - 0.5) * 0.006;
+    agar += (gr - 0.5) * select(0.006, 0.025, v.look == 2.0);
     // rim light
     let rim = smoothstep(-px * 2.0, 0.0, sd) * 0.6 + exp(sd / 3.0) * 0.08;
-    col = agar + vec3f(0.35, 0.55, 0.7) * rim * 0.5;
+    col = agar + vec3f(0.35, 0.55, 0.7) * rim * select(0.5, 0.15, v.look == 1.0 || v.look == 2.0);
   } else {
     col += vec3f(0.25, 0.4, 0.5) * smoothstep(px * 1.5, 0.0, sd) * 0.4;
   }
@@ -527,10 +540,21 @@ struct O {
     else if (inClade) { col = max(base * 1.0, col * 1.6); }
     else { col *= 0.12; }
   }
+  if (v.look == 1.0) {
+    // fluorescent proteins: saturated, self-lit
+    let sat = base * base;
+    col = sat * (0.35 + 0.6 * gro + 2.2 * gro * gro) * 1.4;
+  } else if (v.look == 2.0) {
+    // Gram stain under a bright-field microscope: dark violet rods, tinted by resistance
+    col = mix(vec3f(0.28, 0.10, 0.40), base * 0.45, 0.35) * (0.9 - 0.25 * gro);
+  } else if (v.look == 4.0) {
+    col = vec3f(0.18 + 0.5 * gro + 0.9 * gro * gro);
+  }
   if (((c.info >> 8u) & 0xffu) == 3u) {
     // dying cell: hot flash fading to ember
     let k = clamp(c.grow, 0.0, 1.0);
     col = mix(vec3f(0.35, 0.04, 0.06), vec3f(2.4, 0.55, 0.45), k * k) * k;
+    if (v.look == 2.0) { col = mix(vec3f(0.55, 0.42, 0.30), vec3f(0.5, 0.08, 0.06), k); }
   }
   o.col = col;
   return o;
@@ -593,6 +617,35 @@ fn tap(uv: vec2f) -> vec3f {
   s += (tap(i.uv + vec2f(-h.x, h.y)) + tap(i.uv + vec2f(h.x, h.y)) + tap(i.uv + vec2f(h.x, -h.y)) + tap(i.uv + vec2f(-h.x, -h.y))) * 2.0;
   return vec4f(s / 12.0, 1.0);
 }
+fn hgt(uv: vec2f) -> f32 {
+  let w = vec3f(0.3, 0.5, 0.2);
+  let px = 1.0 / vec2f(textureDimensions(src));
+  var h = dot(textureSampleLevel(src, smp, uv, 0.0).rgb, w) * 2.0;
+  h += dot(textureSampleLevel(src, smp, uv + px * vec2f(1.5, 0.5), 0.0).rgb, w);
+  h += dot(textureSampleLevel(src, smp, uv - px * vec2f(1.5, 0.5), 0.0).rgb, w);
+  h += dot(textureSampleLevel(src, smp, uv + px * vec2f(-0.5, 1.5), 0.0).rgb, w);
+  h += dot(textureSampleLevel(src, smp, uv - px * vec2f(-0.5, 1.5), 0.0).rgb, w);
+  h += dot(textureSampleLevel(bloomTex, smp, uv, 0.0).rgb, w) * 3.0;
+  return sqrt(max(h, 0.0) / 9.0);
+}
+fn inferno(t: f32) -> vec3f {
+  let c0 = vec3f(0.0002, 0.0016, -0.0194); let c1 = vec3f(0.1065, 0.5639, 3.9327);
+  let c2 = vec3f(11.6024, -3.9728, -15.9423); let c3 = vec3f(-41.7039, 17.4363, 44.3541);
+  let c4 = vec3f(77.1629, -33.4023, -81.8073); let c5 = vec3f(-71.3194, 32.6260, 73.2095);
+  let c6 = vec3f(25.1311, -12.2426, -23.0703);
+  let x = clamp(t, 0.0, 1.0);
+  return max(c0 + x * (c1 + x * (c2 + x * (c3 + x * (c4 + x * (c5 + x * c6))))), vec3f(0.0));
+}
+// motion: glow only where brightness changed since the last frame, with fading trails.
+// alpha carries last frame's brightness so the next frame can compare.
+@fragment fn trail(i: O) -> @location(0) vec4f {
+  let now = textureSampleLevel(src, smp, i.uv, 0.0).rgb;
+  let old = textureSampleLevel(bloomTex, smp, i.uv, 0.0);
+  let l = dot(now, vec3f(0.3, 0.5, 0.2));
+  let m = select(clamp((abs(l - old.a) - 0.015) * 7.0, 0.0, 1.0), 0.0, pu.y > 0.5);
+  let mot = max(now * m * 1.7, old.rgb * pu.x);
+  return vec4f(mot, l);
+}
 @fragment fn composite(i: O) -> @location(0) vec4f {
   // shockwaves: a ring that bends the image like a lens and glows in the new mutant's colour
   var uv = i.uv;
@@ -612,14 +665,42 @@ fn tap(uv: vec2f) -> vec3f {
     ring += wv.col[k].rgb * band * fade * fade * 1.1 + wv.col[k].rgb * exp(-r / max(R, 1e-3) * 3.0) * fade * fade * fade * 0.25;
   }
   // a whisper of chromatic fringing toward the corners
-  let cd = (uv - 0.5) * wv.aspect.y;
+  let cd = (uv - 0.5) * wv.aspect.y * select(1.0, 0.0, pu.z == 2.0);
   let c = vec3f(textureSampleLevel(src, smp, uv + cd * 0.004, 0.0).r, textureSampleLevel(src, smp, uv, 0.0).g, textureSampleLevel(src, smp, uv - cd * 0.004, 0.0).b);
   let b = textureSampleLevel(bloomTex, smp, uv, 0.0).rgb;
+  let look = pu.z;
   var col = c + b * pu.x + ring;
+  if (look == 5.0) { col = c * 1.2 + b * 0.18 + ring; }
+  if (look == 3.0) {
+    // relief: treat brightness as height, light it from the top-left
+    let px = 1.0 / vec2f(textureDimensions(src));
+    let e = px * 2.5;
+    let hx = hgt(uv + vec2f(e.x, 0.0)) - hgt(uv - vec2f(e.x, 0.0));
+    let hy = hgt(uv + vec2f(0.0, e.y)) - hgt(uv - vec2f(0.0, e.y));
+    let n = normalize(vec3f(-hx * 22.0, -hy * 22.0, 1.0));
+    let L = normalize(vec3f(-0.55, -0.6, 0.6));
+    let dif = max(dot(n, L), 0.0);
+    let spec = pow(max(dot(reflect(-L, n), vec3f(0.0, 0.0, 1.0)), 0.0), 24.0);
+    col = col * (0.2 + 1.25 * dif) + vec3f(0.9, 0.95, 1.0) * spec * 0.6 + b * 0.2;
+  } else if (look == 4.0) {
+    // thermal camera: brightness + glow mapped onto an inferno-style ramp
+    let lum = dot(c + b * 2.0, vec3f(0.3, 0.5, 0.2));
+    col = inferno(1.0 - exp(-lum * 2.6)) * 1.1 + ring;
+  }
   // gentle filmic shoulder
-  col = col / (1.0 + col * 0.18) * 1.12;
+  if (look != 2.0) { col = col / (1.0 + col * 0.18) * 1.12; }
   let d = distance(i.uv, vec2f(0.5));
-  col *= 1.0 - smoothstep(0.45, 0.95, d) * 0.55;
+  if (look == 1.0) {
+    // round eyepiece of a fluorescence microscope
+    let q = (i.uv - 0.5) * vec2f(wv.aspect.x, 1.0);
+    let rr = length(q) / (0.5 * max(wv.aspect.x, 1.0) * 0.98);
+    col *= smoothstep(1.0, 0.94, rr);
+    col += vec3f(0.15, 0.35, 0.5) * exp(-pow((rr - 0.985) * 60.0, 2.0)) * 0.5;
+  } else if (look == 2.0) {
+    col *= 1.0 - smoothstep(0.5, 1.0, d) * 0.35;
+  } else {
+    col *= 1.0 - smoothstep(0.45, 0.95, d) * 0.55;
+  }
   let n = fract(sin(dot(i.pos.xy + pu.y * 61.0, vec2f(12.9898, 78.233))) * 43758.5453) - 0.5;
   col += n * 0.012;
   return vec4f(max(col, vec3f(0.0)), 1.0);

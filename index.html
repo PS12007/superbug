@@ -72,6 +72,7 @@
   </div>
 </section>
 <div id="toasts"></div>
+<div id="scaleBar"><i id="sbBar"></i><span id="sbTxt"></span></div>
 
 <aside id="quests">
   <button id="qHead"><span>Things to try</span><b id="qCount">0/9</b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -127,6 +128,7 @@
   <div class="divider"></div>
   <div class="group">
     <button id="explainBtn" class="pill hot" data-tip="Help me understand"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>What's this?</button>
+    <button id="lookBtn" class="icon" data-tip="Change the look (L)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 0 0 17z" fill="currentColor" stroke="none"/></svg><span id="lookName" hidden></span></button>
     <button id="cineBtn" class="icon" data-tip="Cinematic mode (C)"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
     <button id="lensBtn" class="icon" data-tip="Microscope lens (Z)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M8 10.5h5M10.5 8v5"/></svg></button>
     <button id="follow" class="icon" data-tip="Follow the most resistant mutants (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -144,6 +146,8 @@
 <div id="toolOpts" class="pop hidden"></div>
 
 <div id="expMenu" class="pop hidden"></div>
+
+<div id="lookPop" class="pop hidden"><div class="kicker lpK">Look</div><div id="looks"></div></div>
 
 <div id="learnPop" class="pop hidden">
   <div class="lpTop">
@@ -216,7 +220,7 @@
       <div><kbd>P</kbd><span>save image</span></div><div><kbd>V</kbd><span>record / stop clip</span></div>
       <div><kbd>R</kbd><span>restart experiment</span></div><div><kbd>H</kbd><span>hide interface</span></div>
       <div><kbd>E</kbd><span>labels: what's happening</span></div><div><kbd>C</kbd><span>cinematic mode</span></div>
-      <div><kbd>G</kbd><span>guided tour</span></div>
+      <div><kbd>G</kbd><span>guided tour</span></div><div><kbd>L</kbd><span>change the look</span></div>
       <div><kbd>Z</kbd><span>microscope lens</span></div><div><kbd>M</kbd><span>sound on / off</span></div><div><kbd>I</kbd><span>how it works</span></div>
       <div><kbd>Click</kbd><span>a cell (look tool) to trace its ancestry</span></div><div><kbd>Esc</kbd><span>close / back to look</span></div>
     </div>

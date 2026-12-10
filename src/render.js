@@ -87,6 +87,8 @@ export class Renderer {
     this.downPipe = mkPost('down', HDR);
     this.upPipe = mkPost('up', HDR, add);
     this.compPipe = mkPost('composite', format);
+    this.trailPipe = mkPost('trail', HDR);
+    this.trailK = 0; this.trailFresh = true;
     this.sampler = device.createSampler({ magFilter: 'linear', minFilter: 'linear', addressModeU: 'clamp-to-edge', addressModeV: 'clamp-to-edge' });
     this.compBuf = device.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
     this.size = [0, 0];
@@ -102,7 +104,7 @@ export class Renderer {
     if (this.size[0] === w && this.size[1] === h) return;
     this.size = [w, h];
     const dev = this.device;
-    this.scene?.destroy(); this.mips?.forEach((t) => t.destroy());
+    this.scene?.destroy(); this.mips?.forEach((t) => t.destroy()); this.trail?.forEach((t) => t.destroy());
     const U = GPUTextureUsage.RENDER_ATTACHMENT | GPUTextureUsage.TEXTURE_BINDING;
     this.scene = dev.createTexture({ size: [w, h], format: HDR, usage: U });
     this.mips = [];
@@ -126,16 +128,23 @@ export class Renderer {
       const src = this.mips[i + 1];
       this.upGroups.push({ target: this.mips[i], group: group(src, ub([0.5 / src.width, 0.5 / src.height, 0, 0])) });
     }
-    this.compGroup = dev.createBindGroup({
+    const comp = (src) => dev.createBindGroup({
       layout: this.compLayout,
       entries: [
-        { binding: 0, resource: this.scene.createView() },
+        { binding: 0, resource: src.createView() },
         { binding: 1, resource: this.sampler },
         { binding: 2, resource: { buffer: this.compBuf } },
         { binding: 3, resource: this.mips[0].createView() },
         { binding: 4, resource: { buffer: this.waveBuf } },
       ],
     });
+    this.compGroup = comp(this.scene);
+    // long exposure: ping-pong memory of past frames
+    this.trail = [0, 1].map(() => dev.createTexture({ size: [w, h], format: HDR, usage: U }));
+    this.trailBuf = dev.createBuffer({ size: 16, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.trailGroups = [0, 1].map((k) => group(this.scene, this.trailBuf, this.trail[1 - k]));
+    this.compTrail = [0, 1].map((k) => comp(this.trail[k]));
+    this.trailFresh = true;
   }
 
   draw(view) {
@@ -145,7 +154,8 @@ export class Renderer {
     f[4] = view.scale; f[5] = view.time; u[6] = view.mode; u[7] = view.showField ? 1 : 0;
     f[8] = s.W; f[9] = s.H; u[10] = s.fW; u[11] = s.fH;
     u[12] = view.hiLin || 0; f[13] = view.shimmer === false ? 0 : 1; f[14] = view.rot ? 1 : 0; f[15] = 0;
-    f[16] = view.w / 2; f[17] = view.h / 2; f[18] = 0; f[19] = 0;
+    const look = view.look || 0;
+    f[16] = view.w / 2; f[17] = view.h / 2; f[18] = 0; f[19] = look;
     dev.queue.writeBuffer(this.vbuf, 0, this.vdata);
     const L = view.lens;
     if (L) {
@@ -153,7 +163,8 @@ export class Renderer {
       f[15] = L.r; f[16] = L.x; f[17] = L.y; f[18] = 1;
       dev.queue.writeBuffer(this.vbuf2, 0, this.vdata);
     }
-    dev.queue.writeBuffer(this.compBuf, 0, new Float32Array([this.bloom, view.time, 0, 0]));
+    const bloom = [this.bloom, 1.35, 0, 0.7, 0.9, this.bloom][look] ?? this.bloom;
+    dev.queue.writeBuffer(this.compBuf, 0, new Float32Array([bloom, view.time, look, 0]));
     // shockwaves arrive in screen px; the shader wants uv + an aspect ratio
     const wd = this.waveData; wd.fill(0);
     (view.waves || []).slice(0, 6).forEach((wa, k) => {
@@ -186,7 +197,14 @@ export class Renderer {
     };
     for (let i = 0; i < LEVELS; i++) blit(this.downPipe, this.downGroups[i], this.mips[i]);
     for (const u2 of this.upGroups) blit(this.upPipe, u2.group, u2.target, 'load');
-    blit(this.compPipe, this.compGroup, this.ctx.getCurrentTexture().createView());
+    let cg = this.compGroup;
+    if (look === 5) {
+      const k = this.trailK;
+      dev.queue.writeBuffer(this.trailBuf, 0, new Float32Array([this.trailFresh ? 0 : 0.93, this.trailFresh ? 1 : 0, 0, 0]));
+      blit(this.trailPipe, this.trailGroups[k], this.trail[k]);
+      cg = this.compTrail[k]; this.trailK ^= 1; this.trailFresh = false;
+    } else this.trailFresh = true;
+    blit(this.compPipe, cg, this.ctx.getCurrentTexture().createView());
     dev.queue.submit([enc.finish()]);
   }
 }
