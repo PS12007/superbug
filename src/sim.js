@@ -2,7 +2,7 @@ import { SIM, BIN, CAP, FIELD, MISC_HDR, EV_CAP, LIN_CAP, M } from './shaders.js
 
 export const DEFAULTS = {
   dt: 0.05, mu: 0.0015, growth: 1.0, swim: 6.0, cost: 0.10, kN: 0.15,
-  diff: 0.2, yieldK: 0.4, kill: 2.0, divLen: 3.4, chemo: 0.85, tumble: 1.2, dDiff: 0,
+  diff: 0.2, yieldK: 0.4, kill: 2.0, divLen: 3.4, chemo: 0.85, tumble: 1.2, dDiff: 0, killCap: 6,
 };
 
 // MEGA-plate band levels (multiples of the wild-type MIC), outside -> centre -> outside
@@ -25,7 +25,7 @@ export class Sim {
 
     const S = GPUBufferUsage.STORAGE, CD = GPUBufferUsage.COPY_DST, CS = GPUBufferUsage.COPY_SRC;
     const mk = (size, usage, label) => device.createBuffer({ size, usage, label });
-    this.pbuf = mk(112, GPUBufferUsage.UNIFORM | CD, 'params');
+    this.pbuf = mk(128, GPUBufferUsage.UNIFORM | CD, 'params');
     this.cells = mk(maxCells * 32, S | CD | CS, 'cells');
     this.disp = mk(maxCells * 16, S, 'disp');
     this.grid = mk((this.nb * (CAP + 1) + this.nf) * 4, S | CD, 'grid');
@@ -59,7 +59,7 @@ export class Sim {
         { binding: 7, resource: { buffer: this.misc } },
       ],
     }));
-    this.pdata = new ArrayBuffer(112);
+    this.pdata = new ArrayBuffer(128);
     this.pf = new Float32Array(this.pdata);
     this.pu = new Uint32Array(this.pdata);
     this.drugCPU = new Float32Array(this.nf);
@@ -76,6 +76,7 @@ export class Sim {
     f[16] = brush.x ?? 0; f[17] = brush.y ?? 0; f[18] = brush.r ?? 0; u[19] = brush.mode ?? 0;
     f[20] = brush.amt ?? 0; u[21] = brush.n ?? 0; u[22] = brush.res ?? 0; f[23] = q.kill;
     f[24] = q.divLen; f[25] = q.chemo; f[26] = q.tumble; f[27] = q.dDiff;
+    f[28] = q.killCap;
     this.device.queue.writeBuffer(this.pbuf, 0, this.pdata);
   }
 
@@ -171,7 +172,7 @@ export class Sim {
     }
   }
 
-  // read the lineage-birth event log [{id, parent, res, step}]
+  // read the lineage-birth event log [{id, parent, res, step, x, y}]
   async readEvents(from, to) {
     to = Math.min(to, EV_CAP);
     if (to <= from) return [];
@@ -184,7 +185,7 @@ export class Sim {
     const a = new Uint32Array(st.getMappedRange().slice(0));
     st.destroy();
     const out = [];
-    for (let k = 0; k < a.length; k += 4) out.push({ id: a[k], parent: a[k + 1], res: a[k + 2], step: a[k + 3] });
+    for (let k = 0; k < a.length; k += 4) out.push({ id: a[k], parent: a[k + 1], res: a[k + 2] & 255, x: (a[k + 2] >>> 8) & 4095, y: a[k + 2] >>> 20, step: a[k + 3] });
     return out;
   }
 

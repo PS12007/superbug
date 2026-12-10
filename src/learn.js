@@ -18,7 +18,7 @@ export function createLearn(G) {
   let labelsOn = store.get('labels', null);
   const firstVisit = labelsOn === null;
   if (firstVisit) labelsOn = true; // newcomers start with the labels on
-  const labelBtn = () => $('explainBtn')?.classList.toggle('on', labelsOn);
+  const labelBtn = () => {};
 
   function drugAt(x, y) {
     const s = G.sim, f = 2;
@@ -50,6 +50,7 @@ export function createLearn(G) {
         for (const fy of [0.25, 0.5, 0.75]) ahead = Math.max(ahead, drugAt(x + dir * bw * 0.7, H * fy));
         const blocked = ahead > tolOf(top) * 1.02 && ahead > 0.3;
         const px = x - dir * bw * 0.35;
+        if (ahead > 1e8) continue; // the glass divider in 'Finish the course'
         if (blocked) out.push({ x: px, y: H * 0.5, dir, kind: 'wall', col: '#ff6a8a',
           title: `Stuck at a ${doseName(ahead)} wall`,
           text: 'Antibiotic ahead kills any cell that swims in (the red flashes). The colony is waiting for a lucky mutant.' });
@@ -136,7 +137,7 @@ export function createLearn(G) {
     ctx.fillText(line, x, y + n * lh);
   }
   function setLabels(on) {
-    labelsOn = on; store.set('labels', on); labelBtn();
+    labelsOn = on; store.set('labels', on); labelBtn(); $('lpLabels')?.classList.toggle('on', on);
     if (on) quest('labels');
   }
 
@@ -145,10 +146,12 @@ export function createLearn(G) {
     { id: 'mutant', text: 'Spot the first mutant', lesson: 'Mutations are random copying mistakes. Most do nothing; a rare few help.' },
     { id: 'inspect', text: 'Click a bacterium to see its family', lesson: 'Every mutant carries its whole history: a chain of lucky mistakes.' },
     { id: 'labels', text: 'Turn on the labels (E)', lesson: 'Labels point at what is happening right now. Turn them off any time.' },
+    { id: 'question', text: 'Ask a question (What\'s this?)', lesson: 'Every question has a "Show me" button that flies you to the answer.' },
     { id: 'lens', text: 'Look through the microscope (Z)', lesson: 'Up close you can see every rod-shaped cell, and the red ones dying.' },
     { id: 'paint', text: 'Paint antibiotic in front of the colony', lesson: 'Strong, complete doses stop them. Weak ones only stop the weak cells.' },
     { id: 'follow', text: 'Follow the toughest mutants (T)', lesson: 'The toughest cells are usually right at the front, where the food is.' },
     { id: 'cine', text: 'Watch it like a film (C)', lesson: 'Sit back: the camera tours the action and explains it.' },
+    { id: 'course', text: 'Run "Finish the course"', lesson: 'Stopping antibiotics early leaves the toughest survivors alive, with all the food to themselves.' },
     { id: 'band1000', text: 'See them conquer 1000×', lesson: 'A thousand times the deadly dose, beaten by mutation and selection alone.' },
     { id: 'win', text: 'Win challenge level 1', lesson: 'You did what doctors try to do: stop resistance before it starts.' },
   ];
@@ -187,12 +190,12 @@ export function createLearn(G) {
   const STEPS = [
     { title: 'This is a petri dish', text: 'You are looking down at a long dish of <b>agar</b>: jelly full of food. Bacteria live on it, eat the food, grow, and split in two.', rect: plateRect, cam: () => G.fit() },
     { title: 'The stripes are antibiotic', text: 'Each stripe has more antibiotic than the last. <b>1×</b> is just enough to kill normal bacteria. <b>1000×</b> is a thousand times that. The numbers above the dish label each stripe.', rect: () => { const p = plateRect(); return { x: p.x, y: p.y - 30, w: p.w, h: 34 }; }, cam: () => G.fit() },
-    { title: 'Meet the bacteria', text: 'Every glowing rod is <b>one bacterium</b>, simulated on its own. Bright ones are growing. When one gets long enough it splits in two. Red flashes are cells dying in antibiotic.', rect: () => ({ x: G.W() / 2 - 300, y: G.H() / 2 - 200, w: 600, h: 300 }), cam: () => { const h = notes.find((n) => n.kind === 'wall' || n.kind === 'front') || G.hotspot(0) || { x: 60, y: G.sim.H / 2 }; G.flyTo(h.x + (h.dir || 0) * 12, h.y + 18, 9); } },
+    { title: 'Meet the bacteria', text: 'Every glowing rod is <b>one bacterium</b>, simulated on its own. Bright ones are growing. When one gets long enough it splits in two. Red flashes are cells dying in antibiotic. A tiny <b>star</b> is a mutation happening, right where it happens.', rect: () => ({ x: G.W() / 2 - 300, y: G.H() / 2 - 200, w: 600, h: 300 }), cam: () => { const h = notes.find((n) => n.kind === 'wall' || n.kind === 'front') || G.hotspot(0) || { x: 60, y: G.sim.H / 2 }; G.flyTo(h.x + (h.dir || 0) * 12, h.y + 18, 9); } },
     { title: 'Colour = how tough they are', text: `When a cell splits it copies its DNA, and once in a while makes a <b>mistake</b> (a mutation). Rarely, the mistake lets it survive more antibiotic. Colour shows how much it survives: ${legendHTML}`, rect: elRect('#stats .stat.big'), cam: () => G.fit() },
     { title: 'The family tree', text: 'Each coloured band is a <b>family</b>: all the descendants of one mutant. Thicker means more of them. New families sprout inside old ones as mutations pile up. Hover it to see who is who.', rect: elRect('#stats .chart') },
     { title: 'Your hands in the lab', text: 'Paint antibiotic, wash it away, add food, drop new bacteria, or cut with the scalpel. With the arrow tool, <b>click any bacterium</b> to see its family history.', rect: elRect('#tools') },
     { title: 'Time', text: 'A day passes in a few seconds. Pause, or speed it up to 16×. The real experiment took 11 days; here it takes a few minutes.', rect: elRect('#dock .group') },
-    { title: 'Lost? Press E', text: 'This button turns on <b>live labels</b> that point at what is happening right now. Press <b>C</b> to sit back and watch it like a documentary. The checklist on the right has more to try.', rect: elRect('#explainBtn') },
+    { title: 'Lost? Click here', text: 'This button has plain answers to common questions (each with a <b>Show me</b>), live labels that point at what is happening (<b>E</b>), and a cinematic mode to just sit back and watch (<b>C</b>). The checklist on the right has more to try.', rect: elRect('#explainBtn') },
   ];
   function startTour() {
     tour.on = true; tour.i = 0; G.setFollow(false);
@@ -271,6 +274,35 @@ export function createLearn(G) {
       cap.classList.add('show');
     }, 500);
   }
+
+  // ================= questions =================
+  const near = (kinds) => notes.find((n) => kinds.includes(n.kind));
+  const QUESTIONS = [
+    { q: 'Why do the bacteria stop at a stripe?', a: 'The antibiotic kills any cell that can\'t handle that dose. The colony grows right up to the edge, and every cell that swims in dies (the red flashes). It waits there until, by luck, a mutant appears that can survive.',
+      show: () => { const n = near(['wall', 'front']); if (n) G.flyTo(n.x + (n.dir || 0) * 10, n.y, 8); } },
+    { q: 'Where do mutants come from?', a: 'Every time a cell splits in two it copies its DNA, and once in a while the copy has a mistake. Almost all mistakes are useless, but a rare one lets the cell survive more antibiotic. <b>Each little star on the plate is one of those mistakes, right as it happens.</b>',
+      show: () => { const n = near(['front', 'wall']); if (n) G.flyTo(n.x, n.y, 5); } },
+    { q: 'Why are the toughest cells at the front?', a: 'Behind the front all the food is gone, so nothing grows and nothing new happens. Mutations only happen when cells divide, and cells only divide where there is food. So evolution happens at the edge.',
+      show: () => { const n = near(['mutant']); if (n) G.flyTo(n.x, n.y, 6); } },
+    { q: 'Is being tough free?', a: 'No. Resistance mutations usually change something the cell needs, so tough cells grow a little slower. Where there is no antibiotic, normal bacteria win. Switch the colour to <b>Growth</b> to see who is growing fastest.',
+      show: () => G.setColorMode(2) },
+    { q: 'Why does a weak dose make things worse?', a: 'A weak dose kills only the weakest bacteria and leaves the slightly tougher ones with all the food. That is why doctors tell you to <b>finish the course</b>. Watch it happen in the "Finish the course" experiment.',
+      show: () => G.startExp('course') },
+    { q: 'What does 1000× mean?', a: '<b>1×</b> is the smallest dose that kills normal bacteria (scientists call it the MIC, the minimum inhibitory concentration). <b>1000×</b> is a thousand times that much.' },
+    { q: 'Is this real?', a: 'The experiment is. In 2016 Harvard scientists grew <i>E. coli</i> on a 2-foot plate like this one, and the bacteria reached 1000× in about 11 days (<a href="https://www.science.org/doi/10.1126/science.aag0822" target="_blank" rel="noopener">Baym et al., Science</a>). This simulation is a simplified model, but it usually gets there in 10 to 13 days, with nothing scripted.' },
+    { q: 'Why should I care?', a: 'Drug-resistant infections were directly responsible for about <b>1.14 million deaths in 2021</b>, and that is expected to keep rising (<a href="https://doi.org/10.1016/S0140-6736(24)01867-1" target="_blank" rel="noopener">GRAM, The Lancet 2024</a>). Every unneeded or unfinished course of antibiotics gives bacteria another chance to do exactly what you are watching.' },
+  ];
+  $('faq').innerHTML = QUESTIONS.map((x, i) => `<div class="faq" data-i="${i}"><button>${x.q}</button><div class="ans">${x.a}${x.show ? '<br><button class="show">Show me</button>' : ''}</div></div>`).join('');
+  $('faq').querySelectorAll('.faq').forEach((el) => {
+    el.querySelector('button').onclick = () => { const o = el.classList.contains('open'); $('faq').querySelectorAll('.faq').forEach((x) => x.classList.remove('open')); el.classList.toggle('open', !o); };
+    const sh = el.querySelector('.show');
+    if (sh) sh.onclick = () => { G.setFollow(false); QUESTIONS[+el.dataset.i].show(); $('learnPop').classList.add('hidden'); quest('question'); };
+  });
+  const lpSync = () => $('lpLabels').classList.toggle('on', labelsOn);
+  $('lpLabels').onclick = () => { setLabels(!labelsOn); lpSync(); };
+  $('lpTour').onclick = () => { $('learnPop').classList.add('hidden'); startTour(); };
+  $('lpCine').onclick = () => { $('learnPop').classList.add('hidden'); setCine(true); };
+  lpSync();
 
   // ================= wiring =================
   function onStats(s) {

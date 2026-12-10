@@ -80,7 +80,23 @@ try {
   });
   check('cinematic mode toggles with a caption', cine);
 
-  // 4. challenge: two thin 1000x walls should contain level 1
+  // mutation birthplaces are logged on the GPU and land inside the plate
+  const born = await page.evaluate(async () => {
+    const sb = window.superbug, ev = await sb.sim.readEvents(0, Math.min(sb.sim.stats.events, 400));
+    const muts = ev.filter((e) => e.parent);
+    return { n: muts.length, ok: muts.every((e) => e.x >= 0 && e.x <= sb.sim.W && e.y >= 0 && e.y <= sb.sim.H && e.res >= 1 && e.res < 16) };
+  });
+  check('mutation birthplaces are logged', born.n > 10 && born.ok, `${born.n} mutants`);
+
+  // 4. finish the course: stopping early relapses, finishing clears
+  await page.evaluate(() => { const sb = window.superbug; sb.startExperiment(sb.EXPERIMENTS.find((e) => e.id === 'course')); document.querySelectorAll('#speed button')[4].click(); });
+  await page.waitForFunction(() => window.superbug.sim.steps * window.superbug.sim.params.dt / 24 > 12, { timeout: 120000 });
+  await sleep(500);
+  const side = await page.evaluate(() => [0, 1].map((k) => window.superbug.sim.stats.cent.reduce((a, c) => a + (c[k].n || 0), 0)));
+  check('course: stopped early comes back, full course clears', side[0] > 1000 && side[1] <= 50, `left ${side[0]} · right ${side[1]}`);
+  await page.evaluate(() => document.querySelectorAll('#speed button')[2].click());
+
+  // 5. challenge: two thin 1000x walls should contain level 1
   await page.evaluate(() => { const sb = window.superbug; sb.setLevel(0); sb.startExperiment(sb.EXPERIMENTS.find((e) => e.id === 'challenge')); sb.fit?.(); });
   await sleep(600);
   await page.evaluate(() => { document.querySelector('#toolOpts [data-v="1000"]').click(); const b = document.getElementById('brushR'); b.value = 10; b.oninput({ target: b }); });

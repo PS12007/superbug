@@ -28,6 +28,11 @@ You don't need to know any biology. The short version: antibiotics kill bacteria
 |---|
 | ![A growth front pushing into the 100× band, in cinematic mode](docs/cinematic.png) |
 
+- **Questions** (the *What's this?* menu): plain answers to "why do they stop at a stripe?", "where do mutants come from?", "why does a weak dose make it worse?" and more, each with a **Show me** button that flies the camera to the answer.
+- **Mutation stars**: every resistance mutation flashes as a small star at the exact spot it happened. The GPU logs each mutant's birthplace, so the inspector can also fly you to where a family began.
+
+![Mutation stars flashing at a growth front](docs/sparks.png)
+
 New visuals: antibiotic now has a slow, flowing shimmer (brighter where it is stronger), big moments (a new resistance level, a band breakthrough, a challenge won or lost) send a **shockwave** across the screen that bends the image like a lens, and the image has a faint chromatic fringe toward the corners.
 
 ## How it works
@@ -75,6 +80,14 @@ Two things fall out that match the evolutionary intuition:
 - **Supply of mutants is the bottleneck.** Quadrupling the mutation rate cuts the time to 1000× by about a third; cutting it 5× more than doubles it.
 - **Rare mutations make evolution unpredictable.** At the lowest rate, two identical runs reached the 10× band on day 6.5 and day 24.1: whether the right mutant shows up at the front at the right moment is a matter of luck. At high rates the runs become almost deterministic.
 
+## Finish the course
+
+Two identical infections on one plate, separated by a sterile glass divider. Both get the same antibiotic from day 2. The left side stops on day 3.5 (it looked cleared up); the right side finishes a 7-day course. Here the drug kills over days rather than hours, and kills faster the further the dose is above what a cell can handle, so partly resistant cells linger longest.
+
+In headless runs (4 of 4), the left side came back every time, made up of 1.6× and 5× strains, with the normal bacteria gone. The right side was cleared every time. Stopping early kills the weakest bacteria and hands all the food to the toughest survivors.
+
+![Finish the course: the early-stop side relapsed with a 5× strain, the full course cleared](docs/course.png)
+
 ## Challenge: contain it
 
 Four levels: **Outbreak**, **Two fronts** (less antibiotic, closer to the edges), **Pre-resistant** (the strain already tolerates 50×) and **Super-spreader** (fast swimmers, high mutation rate, 60% supply). Personal bests are saved per level.
@@ -116,7 +129,7 @@ The address bar always describes the current experiment, and **Settings → Copy
 - [`?cost=0.3`](https://ps12007.github.io/superbug/?cost=0.3): MEGA-plate where resistance is expensive
 - [`?exp=challenge&level=4`](https://ps12007.github.io/superbug/?exp=challenge&level=4): jump straight to the Super-spreader level
 
-Keys: `exp` (mega, gradient, islands, open, challenge, blank), `level`, `mu`, `cost`, `swim`, `food`.
+Keys: `exp` (mega, gradient, islands, open, course, challenge, blank), `level`, `mu`, `cost`, `swim`, `food`.
 
 ## Tests
 
@@ -133,9 +146,11 @@ PASS  resistance evolves  (level-1 mutants: 60707)
 PASS  lineages are logged  (398 lineages)
 PASS  frame rate  (61 fps)
 PASS  inspector traces a cell  (Lineage #23)
-PASS  labels find points of interest  (wall, starve, wall, starve, mutant)
+PASS  labels find points of interest  (front, starve, front, starve, mutant)
 PASS  guided tour runs to the end  (8 steps)
 PASS  cinematic mode toggles with a caption
+PASS  mutation birthplaces are logged  (356 mutants)
+PASS  course: stopped early comes back, full course clears  (left 186698 · right 0)
 PASS  challenge: 1000x walls contain the outbreak  (Contained.)
 PASS  no page / shader errors
 ```

@@ -33,6 +33,7 @@ struct P {
   bx: f32, by: f32, br: f32, bmode: u32,
   bamt: f32, spawnN: u32, spawnRes: u32, kill: f32,
   divLen: f32, chemo: f32, tumble: f32, dDiff: f32,
+  killCap: f32, pad0: f32, pad1: f32, pad2: f32,
 };
 
 struct Cell { pos: vec2f, ang: f32, len: f32, info: u32, lin: u32, fit: f32, grow: f32 };
@@ -80,14 +81,16 @@ fn freeSlot(i: u32) {
   let k = atomicAdd(&misc[1], 1u);
   atomicStore(&misc[HDR + k], i);
 }
-fn newLineage(parent: u32, res: u32) -> u32 {
+// res word packs the birthplace too: res (8 bits) | x (12 bits) | y (12 bits)
+fn newLineage(parent: u32, res: u32, at: vec2f) -> u32 {
   let id = atomicAdd(&misc[2], 1u);
   let k = atomicAdd(&misc[3], 1u);
   if (k < EV_CAP) {
     let b = HDR + p.maxCells + k * 4u;
     atomicStore(&misc[b], id);
     atomicStore(&misc[b + 1u], parent);
-    atomicStore(&misc[b + 2u], res);
+    let q = vec2u(clamp(at, vec2f(0.0), vec2f(4095.0)));
+    atomicStore(&misc[b + 2u], (res & 0xffu) | (q.x << 8u) | (q.y << 20u));
     atomicStore(&misc[b + 3u], atomicLoad(&misc[4]));
   }
   return id;
@@ -229,7 +232,8 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
   atomicAdd(&grid[consIdx(fi)], u32(dl * p.yieldK * 10000.0));
 
   // drug kills cells above their tolerance
-  if (stress > 1.0 && rnd(&seed) < p.kill * p.dt * min(stress, 6.0)) {
+  // (a dose of 1e8+ is a sterile glass divider: instant death)
+  if (D > 1e8 || (stress > 1.0 && rnd(&seed) < p.kill * p.dt * min(stress, p.killCap))) {
     c.info = res | (3u << 8u);
     c.grow = 1.0;
     cells[i] = c;
@@ -274,7 +278,7 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
     // resistance mutation: tolerance x3.16, growth cost, new lineage
     b.info = (res + 1u) | (1u << 8u);
     b.fit = c.fit * (1.0 - p.cost * (0.5 + rnd(&seed)));
-    b.lin = newLineage(c.lin, res + 1u);
+    b.lin = newLineage(c.lin, res + 1u, b.pos);
   } else if (r < p.mu * 1.6) {
     // compensatory mutation: claws back some of the cost
     b.fit = min(1.0, c.fit * (1.0 + p.cost * 0.35));
@@ -356,7 +360,7 @@ fn closest(p1: vec2f, q1: vec2f, p2: vec2f, q2: vec2f) -> vec4f {
 // lineage for a whole spawn batch (1 thread, runs before spawn)
 @compute @workgroup_size(1) fn spawnLineage() {
   // stores the new lineage id in misc[5] for the CPU to read back (not required by spawn itself)
-  atomicStore(&misc[5], newLineage(0u, p.spawnRes));
+  atomicStore(&misc[5], newLineage(0u, p.spawnRes, vec2f(p.bx, p.by)));
 }
 `;
 
@@ -439,7 +443,8 @@ fn fsamp(w: vec2f) -> vec2f {
   var col = outside + vec3f(0.06, 0.09, 0.12) * halo;
   if (sd < 0.0) {
     let s = fsamp(w);
-    let lv = log2(1.0 + s.y) / log2(1001.0);      // 0..1 for 0..1000x
+    let glass = s.y > 1e8;
+    let lv = min(log2(1.0 + s.y) / log2(1001.0), 1.0);      // 0..1 for 0..1000x
     var agar = vec3f(0.028, 0.034, 0.045);
     // depleted agar darkens, fresh agar has a faint sheen
     agar *= 0.75 + 0.35 * clamp(s.x, 0.0, 1.0);
@@ -461,6 +466,7 @@ fn fsamp(w: vec2f) -> vec2f {
       let edge = smoothstep(0.35, 0.9, abs(e) + abs(e2));
       agar += vec3f(0.30, 0.12, 0.20) * edge * 0.35;
     }
+    if (glass) { agar = vec3f(0.16, 0.22, 0.28) + vec3f(0.2, 0.3, 0.4) * pow(vnoise(w * vec2f(0.05, 0.4) + vec2f(0.0, v.time * 0.2)), 3.0); }
     // fine agar grain
     let gr = fract(sin(dot(floor(w * 2.0), vec2f(12.9898, 78.233))) * 43758.5453);
     agar += (gr - 0.5) * 0.006;

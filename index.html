@@ -56,6 +56,11 @@
   <div class="chBar"><i id="chFill"></i></div>
   <div class="chRow"><span id="chDay">Day 0 / 20</span><span class="chGoal" id="chGoal">keep them off both ends</span></div>
 </div>
+<div id="courseHud">
+  <div class="cRow" id="cL"><label>Stopped early</label><div class="tl"><i class="dose"></i><i class="head"></i></div><span class="st"></span></div>
+  <div class="cRow" id="cR"><label>Finished course</label><div class="tl"><i class="dose"></i><i class="head"></i></div><span class="st"></span></div>
+  <div class="cAxis"><span>day 0</span><span>pink = antibiotic</span><span>day 16</span></div>
+</div>
 <section id="chEnd" class="hidden">
   <div class="card">
     <div class="kicker" id="chKicker">Challenge</div>
@@ -99,6 +104,7 @@
   <label>Cell</label>
   <h3 id="iTitle">Lineage #1</h3>
   <div class="isub" id="iGen"></div>
+  <button id="iBorn" class="linkBtn">Show where this family was born →</button>
   <div class="irow"><span>Tolerates</span><b id="iTol">—</b></div>
   <div class="irow"><span>Growth fitness</span><b id="iFit">—</b></div>
   <div class="irow"><span>Length</span><b id="iLen">—</b></div>
@@ -120,7 +126,7 @@
   </div>
   <div class="divider"></div>
   <div class="group">
-    <button id="explainBtn" class="pill hot" data-tip="Label what's happening (E)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>What's this?</button>
+    <button id="explainBtn" class="pill hot" data-tip="Help me understand"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>What's this?</button>
     <button id="cineBtn" class="icon" data-tip="Cinematic mode (C)"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
     <button id="lensBtn" class="icon" data-tip="Microscope lens (Z)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M8 10.5h5M10.5 8v5"/></svg></button>
     <button id="follow" class="icon" data-tip="Follow the most resistant mutants (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
@@ -139,12 +145,23 @@
 
 <div id="expMenu" class="pop hidden"></div>
 
+<div id="learnPop" class="pop hidden">
+  <div class="lpTop">
+    <button id="lpLabels" class="lpBtn"><b>Labels</b><span>point at what's happening</span><i class="sw"></i></button>
+    <button id="lpTour" class="lpBtn"><b>Tour</b><span>1 minute, 8 steps</span></button>
+    <button id="lpCine" class="lpBtn"><b>Watch</b><span>cinematic mode</span></button>
+  </div>
+  <div class="kicker lpK">Questions</div>
+  <div id="faq"></div>
+</div>
+
 <div id="tune" class="pop hidden">
   <div class="slider"><label>Mutation rate <b id="muV"></b></label><input id="mu" type="range" min="-4.5" max="-1.5" step="0.05"></div>
   <div class="slider"><label>Cost of resistance <b id="costV"></b></label><input id="cost" type="range" min="0" max="0.35" step="0.01"></div>
   <div class="slider"><label>Swimming <b id="swimV"></b></label><input id="swim" type="range" min="0" max="12" step="0.5"></div>
   <div class="slider"><label>Food richness <b id="yieldV"></b></label><input id="yield" type="range" min="0.3" max="2.5" step="0.05"></div>
   <label class="check"><input type="checkbox" id="showField" checked> Show antibiotic bands</label>
+  <label class="check"><input type="checkbox" id="showSparks" checked> Flash each mutation as it happens</label>
   <div class="linkRow"><button id="tuneReset" class="linkBtn">Reset to defaults</button><button id="copyLink" class="linkBtn">Copy link to this setup</button></div>
 </div>
 

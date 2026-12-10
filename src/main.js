@@ -103,6 +103,11 @@ const EXPERIMENTS = [
     setup() { bands = []; sim.reset(); CH_LEVELS[chLevel].seed(); },
   },
   {
+    id: 'course', name: 'Finish the course', desc: 'Two identical infections, one drug. The left one stops treatment early, the right one finishes. See which comes back, and how tough it is.',
+    setup() { bands = []; sim.reset({ food: 1 }); course.setup(); },
+    teardown() { course.teardown(); },
+  },
+  {
     id: 'blank', name: 'Blank plate', desc: 'Empty agar. Paint your own antibiotic maze, seed bacteria, and see if they escape.',
     setup() { bands = []; sim.reset(); },
   },
@@ -118,17 +123,105 @@ let exp = EXPERIMENTS[0];
 let hiLin = 0, events = [], evGen = 0, run = {};
 let history = [], lastSample = 0, maxResSeen = 0, bandsReached = new Set(), lastDeaths = 0;
 function startExperiment(e) {
+  if (exp && exp !== e) exp.teardown?.();
   exp = e;
   gradMarks = [];
   e.setup();
   run = {}; storyKey = ''; history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
   $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'normal bacteria';
-  waves = []; if (sim.steps === 0) setTimeout(() => wave(sim.W / 2, sim.H / 2, [0.4, 0.9, 1], 0.9, 2.2), 60);
+  waves = []; sparks = []; if (sim.steps === 0) setTimeout(() => wave(sim.W / 2, sim.H / 2, [0.4, 0.9, 1], 0.9, 2.2), 60);
   closeInspect();
   renderExpMenu();
   startChallenge(e.id === 'challenge');
   syncURL();
 }
+
+// ---------- 'Finish the course': same infection, treatment stopped early vs finished ----------
+// The drug kills slowly here (as real antibiotics do over days), so partly resistant cells linger
+// for a while: stop early and they regrow; keep going and they die out too.
+const course = {
+  T0: 2, STOP_EARLY: 3.5, STOP_FULL: 9, END: 16, DOSE: 10, KILL: 0.02, CAP: 100,
+  saved: null, lastL: -1, lastR: -1, status: [null, null], done: false,
+  setup() {
+    if (!this.saved) this.saved = { kill: sim.params.kill, killCap: sim.params.killCap };
+    sim.params.kill = this.KILL; sim.params.killCap = this.CAP;
+    this.lastL = this.lastR = -1; this.status = [null, null]; this.done = false;
+    this.apply(0, 0);
+    seed(sim.W * 0.25, sim.H / 2, 14, 400); seed(sim.W * 0.75, sim.H / 2, 14, 400);
+    document.body.classList.add('coursing');
+  },
+  teardown() {
+    if (this.saved) { Object.assign(sim.params, this.saved); this.saved = null; }
+    document.body.classList.remove('coursing');
+  },
+  doseAt(d, stop) { return d >= this.T0 && d < stop ? this.DOSE : 0; },
+  apply(L, R) {
+    const d = sim.drugCPU, fW = sim.fW, mid = fW / 2;
+    for (let y = 0; y < sim.fH; y++) for (let x = 0; x < fW; x++) d[y * fW + x] = Math.abs(x + 0.5 - mid) < 3 ? 1e9 : x < mid ? L : R;
+    sim.device.queue.writeBuffer(sim.drug, 0, d);
+    this.lastL = L; this.lastR = R;
+  },
+  tick(s) {
+    const d = day();
+    const L = this.doseAt(d, this.STOP_EARLY), R = this.doseAt(d, this.STOP_FULL);
+    if (L !== this.lastL || R !== this.lastR) {
+      this.apply(L, R);
+      if (d >= this.T0 && d < this.T0 + 0.5 && !toastsFired.has('courseStart')) toast('Treatment starts: both sides get the <b>same</b> antibiotic dose', '#ff4a7a', 'courseStart');
+      else if (L === 0 && R > 0 && !toastsFired.has('courseStop')) toast('Left side: <b>stopped early</b>, it looked cleared up. Right side keeps going.', '#ffb547', 'courseStop');
+      else if (R === 0 && d > this.STOP_FULL - 0.5 && !toastsFired.has('courseFull')) toast('Right side: <b>course finished</b>', '#5ff2d5', 'courseFull');
+    }
+    // per side: population + toughest strain (cent = per-resistance, per-side counts)
+    for (const side of [0, 1]) {
+      let n = 0, top = -1;
+      for (let r = 0; r < 16; r++) { const c = s.cent[r][side].n || 0; n += c; if (c >= 15) top = r; }
+      this.status[side] = { n, top };
+    }
+    this.render(d);
+    const [a, b] = this.status;
+    if (d > this.STOP_EARLY + 0.5 && a.n > 3000 && !toastsFired.has('relapse')) {
+      wave(sim.W * 0.25, sim.H / 2, [1, 0.4, 0.55], 0.9, 2.4);
+      toast(`The left infection <b>came back</b>, and it is tougher: <b style="color:${css(Math.max(0, a.top))}">${fmtX(tolOf(Math.max(0, a.top)))}</b>. The weak ones died, the tough ones got all the food.`, '#ff6a8a', 'relapse');
+    }
+    if (d > this.STOP_FULL && b.n === 0 && !toastsFired.has('cleared')) {
+      wave(sim.W * 0.75, sim.H / 2, [0.37, 0.95, 0.83], 0.9, 2.4);
+      toast('The right side is <b>completely cleared</b>. Not one survivor left to evolve.', '#5ff2d5', 'cleared');
+    }
+    if (!this.done && d >= this.END) {
+      this.done = true;
+      const msg = a.n > 50 && b.n <= 50
+        ? `Same bug, same drug. Stopping early let the toughest survivors (<b>${fmtX(tolOf(Math.max(0, a.top)))}</b>) take over. Finishing the course killed them too.`
+        : a.n > 50 && b.n > 50 ? 'Both came back this time: a mutant tough enough for the dose appeared before treatment ended. Press R to run it again.'
+        : 'Both sides cleared this time. Run it again (R): evolution is a game of chance.';
+      toast(msg, '#c9ff6a', 'courseEnd');
+      Q('course');
+    }
+  },
+  // tags above each half of the plate
+  tags() {
+    const d = day();
+    return [[0, this.STOP_EARLY, 'stopped early'], [1, this.STOP_FULL, 'finished the course']].map(([side, stop, name]) => ({
+      x0: side * sim.W / 2 + 10, x1: (side + 1) * sim.W / 2 - 10, hot: this.doseAt(d, stop) > 0,
+      text: this.doseAt(d, stop) > 0 ? `${name} · on antibiotic` : name,
+    }));
+  },
+  render(d) {
+    const pct = (x) => (x / this.END * 100).toFixed(1) + '%';
+    for (const [side, stop] of [[0, this.STOP_EARLY], [1, this.STOP_FULL]]) {
+      const st = this.status[side];
+      const row = $(side ? 'cR' : 'cL');
+      row.querySelector('.dose').style.left = pct(this.T0);
+      row.querySelector('.dose').style.width = pct(stop - this.T0);
+      row.querySelector('.head').style.left = pct(Math.min(d, this.END));
+      let txt;
+      if (!st) txt = '';
+      else if (d < this.T0) txt = `infection growing · ${fmtN(st.n)}`;
+      else if (st.n <= 50 && d >= stop) txt = '<b style="color:#5ff2d5">cleared ✓</b>';
+      else if (d < stop) txt = `on treatment · ${fmtN(st.n)} left`;
+      else txt = `<b style="color:#ff6a8a">came back</b> · ${fmtN(st.n)} · toughest <b style="color:${css(Math.max(0, st.top))}">${fmtX(tolOf(Math.max(0, st.top)))}</b>`;
+      row.querySelector('.st').innerHTML = txt;
+    }
+  },
+};
 
 // ---------- challenge mode ----------
 const CH = { days: 20 };
@@ -299,17 +392,17 @@ buildTools();
 function renderExpMenu() {
   const m = $('expMenu');
   m.innerHTML = EXPERIMENTS.map((e) => `<button class="exp ${e === exp ? 'on' : ''}" data-id="${e.id}"><b>${e.name}</b><span>${e.desc}</span></button>`).join('');
-  m.querySelectorAll('.exp').forEach((b) => b.onclick = () => { m.classList.add('hidden'); startExperiment(EXPERIMENTS.find((e) => e.id === b.dataset.id)); });
+  m.querySelectorAll('.exp').forEach((b) => b.onclick = () => { m.classList.add('hidden'); startExperiment(EXPERIMENTS.find((e) => e.id === b.dataset.id)); setFollow(false); fit(); });
 }
 function togglePop(id, anchor) {
-  for (const p of ['expMenu', 'tune']) if (p !== id) $(p).classList.add('hidden');
+  for (const p of ['expMenu', 'tune', 'learnPop']) if (p !== id) $(p).classList.add('hidden');
   const el = $(id); el.classList.toggle('hidden');
   if (!el.classList.contains('hidden')) placePop(el, anchor);
 }
 $('expBtn').onclick = (e) => { e.stopPropagation(); togglePop('expMenu', $('expBtn')); };
 $('tuneBtn').onclick = (e) => { e.stopPropagation(); togglePop('tune', $('tuneBtn')); };
 document.addEventListener('pointerdown', (e) => {
-  for (const p of ['expMenu', 'tune']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn')) $(p).classList.add('hidden');
+  for (const p of ['expMenu', 'tune', 'learnPop']) if (!$(p).contains(e.target) && !e.target.closest('#expBtn,#tuneBtn,#explainBtn')) $(p).classList.add('hidden');
 });
 $('reset').onclick = () => startExperiment(exp);
 const soundUI = () => $('soundBtn').classList.toggle('muted', !sound.on);
@@ -517,6 +610,7 @@ function onStats(s) {
   learn?.onStats(s);
   placeQuests();
   checkChallenge(s);
+  if (exp.id === 'course') course.tick(s);
   sound.ambient(Math.min(1, (s.growing / Math.max(1, s.alive)) * 4), !paused);
   if (sim.steps - lastSample >= 24) {
     lastSample = sim.steps;
@@ -535,7 +629,10 @@ function syncEvents() {
   const nEv = sim.stats?.events ?? 0;
   if (syncing || nEv <= events.length) return syncing || Promise.resolve();
   const from = events.length, gen = evGen;
-  syncing = sim.readEvents(from, nEv).then((ev) => { if (gen === evGen && events.length === from) events = events.concat(ev); syncing = null; });
+  syncing = sim.readEvents(from, nEv).then((ev) => {
+    if (gen === evGen && events.length === from) { events = events.concat(ev); sparkle(ev); }
+    syncing = null;
+  });
   return syncing;
 }
 
@@ -599,6 +696,9 @@ function showLineage(lin, res, cell) {
   const dayOf = (st) => (st * sim.params.dt / 24).toFixed(1);
   const rows = chain.map((e) => `<li data-id="${e.id}"><i style="background:${css(e.res)}"></i>mutant #${e.id} · ${fmtX(tolOf(e.res))}<span>day ${dayOf(e.step)}</span></li>`);
   rows.push(`<li data-id="${cur ? cur.id : 0}"><i style="background:${css(0)}"></i>founder${cur ? ' #' + cur.id : ''} · wild type<span>day ${cur ? dayOf(cur.step) : '0'}</span></li>`);
+  const born = byId.get(lin);
+  $('iBorn').classList.toggle('hidden', !born || !born.parent);
+  $('iBorn').onclick = () => { if (!born) return; setFollow(false); flyTo(born.x, born.y, 8); setTimeout(() => wave(born.x, born.y, resRGB(born.res).map((c) => c / 255), 0.2, 1.4), 500); toast(`Lineage #${lin} began here on day ${dayOf(born.step)}: one cell, one lucky mutation.`, css(born.res)); };
   $('iGen').textContent = chain.length ? `${chain.length} resistance mutation${chain.length > 1 ? 's' : ''} from the founder` : 'unmutated founder strain';
   drawChart();
   $('iAnc').innerHTML = rows.join('');
@@ -774,6 +874,23 @@ function drawOverlay() {
     octx.strokeStyle = 'rgba(160,200,230,.18)';
     octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
   };
+  if (exp.id === 'course') {
+    for (const t of course.tags()) lab(t.x0, t.x1, t.text, t.hot);
+    // a cleared half gets a big quiet stamp so the empty agar reads as a result, not a bug
+    const d = day();
+    course.status.forEach((st, side) => {
+      const stop = side ? course.STOP_FULL : course.STOP_EARLY;
+      if (!st || d < stop || st.n > 50) return;
+      const [x, y] = toScreen(sim.W * (side ? 0.75 : 0.25), sim.H / 2);
+      octx.save();
+      octx.font = `700 ${Math.round(Math.min(56, 18 * cam.scale / baseScale + 22))}px "Space Grotesk", sans-serif`;
+      octx.fillStyle = 'rgba(95,242,213,.55)'; octx.shadowColor = 'rgba(95,242,213,.6)'; octx.shadowBlur = 24;
+      octx.fillText('cleared ✓', x, y);
+      octx.font = '500 13px "Space Grotesk", sans-serif'; octx.shadowBlur = 0; octx.fillStyle = 'rgba(180,200,215,.6)';
+      octx.fillText('not one survivor left to evolve', x, y + 40);
+      octx.restore();
+    });
+  }
   for (const b of bands) lab(b.x0, b.x1, b.level ? `${b.level}×` : rot ? '0×' : 'no drug', b.level >= 100);
   for (const g of gradMarks) {
     const [tx, ty] = toScreen(g.x, off(rot ? 26 : 16));
@@ -782,6 +899,7 @@ function drawOverlay() {
     const [ax, ay] = toScreen(g.x, off(3)), [bx, by] = toScreen(g.x, off(8));
     octx.strokeStyle = 'rgba(255,120,160,.75)'; octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
   }
+  drawSparks(performance.now());
   learn?.drawLabels(octx, H < 700 ? 150 : 110);
   if (lensOn && pointer.in && !learn?.cine) {
     octx.save();
@@ -835,6 +953,51 @@ function toggleRec() {
   $('rec').classList.add('on');
 }
 $('rec').onclick = toggleRec;
+
+// ---------- mutation sparks: every new mutant flashes where it was born ----------
+let sparks = [];
+function sparkle(ev) {
+  if (!$('showSparks').checked || reduceMotion.matches) return;
+  const now = performance.now();
+  for (const e of ev) {
+    if (!e.parent) continue; // seeded strains, not mutations
+    sparks.push({ x: e.x + 0.5, y: e.y + 0.5, res: e.res, t0: now + Math.random() * 450 });
+  }
+  if (sparks.length > 240) sparks = sparks.slice(-240);
+}
+function drawSparks(now) {
+  if (!sparks.length) return;
+  sparks = sparks.filter((s) => now - s.t0 < 1100);
+  octx.save();
+  octx.globalCompositeOperation = 'lighter';
+  for (const s of sparks) {
+    const a = (now - s.t0) / 1100;
+    if (a < 0) continue;
+    const [x, y] = toScreen(s.x, s.y);
+    if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    const k = Math.min(3, Math.max(0.7, cam.scale / baseScale * 0.6));
+    const fade = (1 - a) * (1 - a);
+    const col = resRGB(s.res);
+    // expanding ring
+    octx.strokeStyle = `rgba(${col[0]},${col[1]},${col[2]},${0.8 * fade})`;
+    octx.lineWidth = 1.4;
+    octx.beginPath(); octx.arc(x, y, (3 + a * 16) * k, 0, Math.PI * 2); octx.stroke();
+    // four-point star
+    const r = (5 + 9 * Math.sin(Math.min(a * 6, Math.PI))) * k * (1 - a * 0.5);
+    const g = octx.createRadialGradient(x, y, 0, x, y, r);
+    g.addColorStop(0, `rgba(255,255,255,${0.95 * fade})`);
+    g.addColorStop(0.25, `rgba(${col[0]},${col[1]},${col[2]},${0.7 * fade})`);
+    g.addColorStop(1, `rgba(${col[0]},${col[1]},${col[2]},0)`);
+    octx.fillStyle = g;
+    octx.beginPath();
+    for (let i = 0; i < 8; i++) {
+      const ang = i * Math.PI / 4 + a * 1.2, rr = i % 2 ? r * 0.22 : r;
+      octx.lineTo(x + Math.cos(ang) * rr, y + Math.sin(ang) * rr);
+    }
+    octx.closePath(); octx.fill();
+  }
+  octx.restore();
+}
 
 // ---------- shockwaves ----------
 let waves = [];
@@ -909,8 +1072,10 @@ a11y();
     return;
   }
   resize(); fit(true);
-  learn = createLearn({ sim, cam, toScreen, flyTo, fit: () => fit(), hotspot, day, exp: () => exp, toast, setFollow, W: () => W, H: () => H });
-  $('explainBtn').onclick = () => learn.setLabels(!learn.labels);
+  learn = createLearn({ sim, cam, toScreen, flyTo, fit: () => fit(), hotspot, day, exp: () => exp, toast, setFollow, W: () => W, H: () => H,
+    setColorMode: (m) => { colorMode = m; [...$('colorMode').children].forEach((b, i) => b.classList.toggle('on', i === m)); },
+    startExp: (id) => { startExperiment(EXPERIMENTS.find((e) => e.id === id)); setFollow(false); fit(); } });
+  $('explainBtn').onclick = (e) => { e.stopPropagation(); togglePop('learnPop', $('explainBtn')); };
   $('cineBtn').onclick = () => learn.setCine(!learn.cine);
   const DEF = { ...sim.params };
   $('tuneReset').onclick = () => {
