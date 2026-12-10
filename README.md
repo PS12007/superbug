@@ -84,7 +84,7 @@ Two things fall out that match the evolutionary intuition:
 
 Two identical infections on one plate, separated by a sterile glass divider. Both get the same antibiotic from day 2. The left side stops on day 3.5 (it looked cleared up); the right side finishes a 7-day course. Here the drug kills over days rather than hours, and kills faster the further the dose is above what a cell can handle, so partly resistant cells linger longest.
 
-In headless runs (4 of 4), the left side came back every time, made up of 1.6× and 5× strains, with the normal bacteria gone. The right side was cleared every time. Stopping early kills the weakest bacteria and hands all the food to the toughest survivors.
+In headless runs (6 of 6), the left side came back every time, made up of 1.6× and 5× strains, with the normal bacteria gone. The right side was cleared every time. Stopping early kills the weakest bacteria and hands all the food to the toughest survivors.
 
 ![Finish the course: the early-stop side relapsed with a 5× strain, the full course cleared](docs/course.png)
 
