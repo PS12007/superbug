@@ -381,6 +381,11 @@ fn hsv(h: f32, s: f32, val: f32) -> vec3f {
   let q = abs(fract(vec3f(h) + k) * 6.0 - 3.0);
   return val * mix(vec3f(1.0), clamp(q - 1.0, vec3f(0.0), vec3f(1.0)), s);
 }
+fn h21(p: vec2f) -> f32 { return fract(sin(dot(p, vec2f(127.1, 311.7))) * 43758.5453); }
+fn vnoise(p: vec2f) -> f32 {
+  let i = floor(p); let f = fract(p); let u = f * f * (3.0 - 2.0 * f);
+  return mix(mix(h21(i), h21(i + vec2f(1, 0)), u.x), mix(h21(i + vec2f(0, 1)), h21(i + vec2f(1, 1)), u.x), u.y);
+}
 // resistance palette: wild-type ice -> teal -> lime -> amber -> hot pink -> violet
 fn resColor(r: f32) -> vec3f {
   let t = clamp(r / 8.0, 0.0, 1.0);
@@ -441,6 +446,14 @@ fn fsamp(w: vec2f) -> vec2f {
     if (v.showField == 1u) {
       let dc = mix(vec3f(0.07, 0.025, 0.06), vec3f(0.26, 0.03, 0.11), lv);
       agar = mix(agar, dc, smoothstep(0.0, 0.05, lv) * (0.45 + 0.4 * lv));
+      // the drug looks alive: slow, flowing caustic shimmer, brighter where it is stronger
+      if (v.glow > 0.5) {
+        let t = v.time;
+        let f1 = vnoise(w * 0.045 + vec2f(t * 0.11, t * 0.07));
+        let f2 = vnoise(w * 0.09 - vec2f(t * 0.05, -t * 0.13) + f1 * 2.0);
+        let caus = pow(1.0 - abs(f2 * 2.0 - 1.0), 6.0);
+        agar += mix(vec3f(0.10, 0.02, 0.08), vec3f(0.28, 0.05, 0.16), lv) * caus * smoothstep(0.0, 0.08, lv) * (0.25 + 0.5 * lv);
+      }
       // thin hairline where the dose changes
       // on a log scale, so smooth gradients don't light up; only real dose steps do
       let e = log2(1.0 + fsamp(w + vec2f(px * 1.5, 0.0)).y) - log2(1.0 + fsamp(w - vec2f(px * 1.5, 0.0)).y);
@@ -500,7 +513,7 @@ struct O {
   // growing cells glow; starving interior dims
   // growing cells blaze (HDR -> bloom); the starving interior settles to a dim glow
   let gro = smoothstep(0.02, 0.7, c.grow);
-  var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.55 + 0.45 * gro) * (mix(0.13, 0.42, smoothstep(3.0, 0.9, v.scale)) + 0.5 * gro + 1.6 * gro * gro);
+  var col = mix(vec3f(dot(base, vec3f(0.33))), base, 0.7 + 0.3 * gro) * (mix(0.27, 0.42, smoothstep(3.0, 0.9, v.scale)) + 0.5 * gro + 1.6 * gro * gro);
   if (v.mode == 1u) { col = base * (0.32 + 0.4 * gro + 1.3 * gro * gro); }
   if (v.hiLin != 0u) {
     let inClade = c.lin < 8192u && ((hi[c.lin >> 5u] >> (c.lin & 31u)) & 1u) == 1u;
@@ -539,6 +552,9 @@ export const POST = /* wgsl */`
 @group(0) @binding(1) var smp: sampler;
 @group(0) @binding(2) var<uniform> pu: vec4f;
 @group(0) @binding(3) var bloomTex: texture_2d<f32>;
+// composite only: up to 6 shockwaves {x, y (uv), age 0..1, radius (uv of height)} + colours
+struct Waves { pos: array<vec4f, 6>, col: array<vec4f, 6>, aspect: vec4f };
+@group(0) @binding(4) var<uniform> wv: Waves;
 
 struct O { @builtin(position) pos: vec4f, @location(0) uv: vec2f };
 @vertex fn vs(@builtin(vertex_index) i: u32) -> O {
@@ -572,9 +588,28 @@ fn tap(uv: vec2f) -> vec3f {
   return vec4f(s / 12.0, 1.0);
 }
 @fragment fn composite(i: O) -> @location(0) vec4f {
-  let c = textureSampleLevel(src, smp, i.uv, 0.0).rgb;
-  let b = textureSampleLevel(bloomTex, smp, i.uv, 0.0).rgb;
-  var col = c + b * pu.x;
+  // shockwaves: a ring that bends the image like a lens and glows in the new mutant's colour
+  var uv = i.uv;
+  var ring = vec3f(0.0);
+  let asp = vec2f(wv.aspect.x, 1.0);
+  for (var k = 0; k < 6; k++) {
+    let w = wv.pos[k];
+    if (w.z <= 0.0 || w.z >= 1.0) { continue; }
+    let d = (i.uv - w.xy) * asp;
+    let r = length(d);
+    let R = w.w * (1.0 - pow(1.0 - w.z, 3.0));
+    let width = 0.012 + 0.03 * w.z;
+    let x = (r - R) / width;
+    let band = exp(-x * x);
+    let fade = 1.0 - w.z;
+    uv -= normalize(d + 1e-6) / asp * band * 0.012 * fade;
+    ring += wv.col[k].rgb * band * fade * fade * 1.1 + wv.col[k].rgb * exp(-r / max(R, 1e-3) * 3.0) * fade * fade * fade * 0.25;
+  }
+  // a whisper of chromatic fringing toward the corners
+  let cd = (uv - 0.5) * wv.aspect.y;
+  let c = vec3f(textureSampleLevel(src, smp, uv + cd * 0.004, 0.0).r, textureSampleLevel(src, smp, uv, 0.0).g, textureSampleLevel(src, smp, uv - cd * 0.004, 0.0).b);
+  let b = textureSampleLevel(bloomTex, smp, uv, 0.0).rgb;
+  var col = c + b * pu.x + ring;
   // gentle filmic shoulder
   col = col / (1.0 + col * 0.18) * 1.12;
   let d = distance(i.uv, vec2f(0.5));

@@ -63,9 +63,22 @@ export class Renderer {
         { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} },
       ],
     });
+    // the composite pass also reads the shockwave uniform
+    this.compLayout = device.createBindGroupLayout({
+      entries: [
+        { binding: 0, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+        { binding: 1, visibility: GPUShaderStage.FRAGMENT, sampler: {} },
+        { binding: 2, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+        { binding: 3, visibility: GPUShaderStage.FRAGMENT, texture: {} },
+        { binding: 4, visibility: GPUShaderStage.FRAGMENT, buffer: { type: 'uniform' } },
+      ],
+    });
+    this.waveBuf = device.createBuffer({ size: 208, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
+    this.waveData = new Float32Array(52);
     const pl = device.createPipelineLayout({ bindGroupLayouts: [this.postLayout] });
+    const plC = device.createPipelineLayout({ bindGroupLayouts: [this.compLayout] });
     const mkPost = (entryPoint, fmt, blend) => device.createRenderPipeline({
-      layout: pl,
+      layout: entryPoint === 'composite' ? plC : pl,
       vertex: { module: pMod, entryPoint: 'vs' },
       fragment: { module: pMod, entryPoint, targets: [{ format: fmt, blend }] },
       primitive: { topology: 'triangle-list' },
@@ -113,7 +126,16 @@ export class Renderer {
       const src = this.mips[i + 1];
       this.upGroups.push({ target: this.mips[i], group: group(src, ub([0.5 / src.width, 0.5 / src.height, 0, 0])) });
     }
-    this.compGroup = group(this.scene, this.compBuf, this.mips[0]);
+    this.compGroup = dev.createBindGroup({
+      layout: this.compLayout,
+      entries: [
+        { binding: 0, resource: this.scene.createView() },
+        { binding: 1, resource: this.sampler },
+        { binding: 2, resource: { buffer: this.compBuf } },
+        { binding: 3, resource: this.mips[0].createView() },
+        { binding: 4, resource: { buffer: this.waveBuf } },
+      ],
+    });
   }
 
   draw(view) {
@@ -122,7 +144,7 @@ export class Renderer {
     f[0] = view.cx; f[1] = view.cy; f[2] = view.w; f[3] = view.h;
     f[4] = view.scale; f[5] = view.time; u[6] = view.mode; u[7] = view.showField ? 1 : 0;
     f[8] = s.W; f[9] = s.H; u[10] = s.fW; u[11] = s.fH;
-    u[12] = view.hiLin || 0; f[13] = 1; f[14] = view.rot ? 1 : 0; f[15] = 0;
+    u[12] = view.hiLin || 0; f[13] = view.shimmer === false ? 0 : 1; f[14] = view.rot ? 1 : 0; f[15] = 0;
     f[16] = view.w / 2; f[17] = view.h / 2; f[18] = 0; f[19] = 0;
     dev.queue.writeBuffer(this.vbuf, 0, this.vdata);
     const L = view.lens;
@@ -132,6 +154,14 @@ export class Renderer {
       dev.queue.writeBuffer(this.vbuf2, 0, this.vdata);
     }
     dev.queue.writeBuffer(this.compBuf, 0, new Float32Array([this.bloom, view.time, 0, 0]));
+    // shockwaves arrive in screen px; the shader wants uv + an aspect ratio
+    const wd = this.waveData; wd.fill(0);
+    (view.waves || []).slice(0, 6).forEach((wa, k) => {
+      wd.set([wa.x / view.w, wa.y / view.h, wa.age, wa.r / view.h], k * 4);
+      wd.set([...wa.col, 0], 24 + k * 4);
+    });
+    wd[48] = view.w / view.h; wd[49] = view.fringe ?? 1;
+    dev.queue.writeBuffer(this.waveBuf, 0, wd);
     const enc = dev.createCommandEncoder();
     let pass = enc.beginRenderPass({
       colorAttachments: [{ view: this.scene.createView(), loadOp: 'clear', storeOp: 'store', clearValue: [0, 0, 0, 1] }],

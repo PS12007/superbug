@@ -6,6 +6,9 @@ const sound = new Sound();
 
 import { resRGB, css } from './palette.js';
 import { drawChart as renderChart, mullerHit } from './charts.js';
+import { createLearn } from './learn.js';
+let learn = null;
+const Q = (id) => learn?.quest(id);
 const tolOf = (res) => 0.5 * Math.pow(Math.sqrt(10), res);
 const fmtX = (v) => v >= 100 ? `${Math.round(v)}×` : v >= 10 ? `${v.toFixed(0)}×` : `${v.toFixed(1)}×`;
 const fmtN = (n) => n >= 1e6 ? (n / 1e6).toFixed(2) + 'M' : n >= 1e4 ? (n / 1e3).toFixed(1) + 'k' : n.toLocaleString();
@@ -119,7 +122,8 @@ function startExperiment(e) {
   gradMarks = [];
   e.setup();
   run = {}; storyKey = ''; history = []; events = []; evGen++; lastSample = 0; maxResSeen = 0; bandsReached = new Set(); toastsFired.clear();
-  $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'wild type';
+  $('maxres').textContent = '—'; $('maxres').style.color = ''; $('maxresSub').textContent = 'normal bacteria';
+  waves = []; if (sim.steps === 0) setTimeout(() => wave(sim.W / 2, sim.H / 2, [0.4, 0.9, 1], 0.9, 2.2), 60);
   closeInspect();
   renderExpMenu();
   startChallenge(e.id === 'challenge');
@@ -184,6 +188,8 @@ function challengeCost(x, y) {
 function endChallenge(won, why) {
   if (!ch || ch.over) return;
   ch.over = true; setPaused(true);
+  if (won && chLevel === 0) Q('win');
+  wave(sim.W / 2, sim.H / 2, won ? [0.37, 0.95, 0.83] : [1, 0.29, 0.48], 1.2, 2.5);
   const used = ch.budget - Math.max(0, ch.left);
   $('chTitle').textContent = won ? 'Contained.' : 'It escaped.';
   $('chTitle').style.color = won ? 'var(--cyan)' : 'var(--accent)';
@@ -407,6 +413,7 @@ function flyTo(x, y, zoom = 4) {
 function showLevel(r) { return () => { const h = hotspot(r); if (h) { setFollow(false); flyTo(h.x, h.y, 5); } }; }
 function setFollow(f) {
   follow = f; $('follow').classList.toggle('on', f);
+  if (f) Q('follow');
   if (f) { const h = hotspot(); if (h) flyTo(h.x, h.y, 3.2); } else fit();
 }
 
@@ -472,11 +479,12 @@ function onStats(s) {
   if (top >= 0) {
     $('maxres').textContent = fmtX(tolOf(top));
     $('maxres').style.color = css(top);
-    $('maxresSub').textContent = top === 0 ? 'wild type · dies at 1×' : `level ${top} · tolerates ${fmtX(tolOf(top))} the lethal dose`;
+    $('maxresSub').textContent = top === 0 ? 'normal bacteria · die at 1×' : `${fmtX(tolOf(top))} the dose that kills normal bacteria`;
     if (top > maxResSeen) {
       for (let r = maxResSeen + 1; r <= top; r++) {
         const band = { 1: 1, 3: 10, 5: 100, 7: 1000 }[r];
-        if (band && !toastsFired.has('res' + r)) sound.bell(r);
+        if (band && !toastsFired.has('res' + r)) { sound.bell(r); const h = hotspot(r); if (h) wave(h.x, h.y, resRGB(r).map((c) => c / 255), 0.55 + r * 0.04, 1.8); }
+        if (r >= 1) Q('mutant');
         if (band) toast(`First mutant that can survive the <b>${band}×</b> band <small>day ${day().toFixed(1)}</small>`, css(r), 'res' + r, showLevel(r));
       }
       maxResSeen = top;
@@ -499,12 +507,15 @@ function onStats(s) {
           run[b.level] = +day().toFixed(1);
           if (b.level === 1000) finishRun();
         }
-        if (!toastsFired.has('band' + b.level)) sound.swell();
+        if (!toastsFired.has('band' + b.level)) { sound.swell(); wave((b.x0 + b.x1) / 2, sim.H / 2, [1, 0.35, 0.55], 1.1, 2.6); }
+        if (b.level === 1000) Q('band1000');
         if (!toastsFired.has('band' + b.level)) toast(`Breakthrough: the colony has invaded the <b>${b.level}×</b> band <small>day ${day().toFixed(1)}</small>`, '#ff4a7a', 'band' + b.level, showLevel(0));
       }
     });
   }
   narrate();
+  learn?.onStats(s);
+  placeQuests();
   checkChallenge(s);
   sound.ambient(Math.min(1, (s.growing / Math.max(1, s.alive)) * 4), !paused);
   if (sim.steps - lastSample >= 24) {
@@ -571,6 +582,8 @@ async function inspectAt(wx, wy) {
   const res = u[best * 8 + 4] & 255, lin = u[best * 8 + 5], fit = f[best * 8 + 6], len = f[best * 8 + 3];
   await syncEvents(); await syncEvents();
   showLineage(lin, res, { fit, len });
+  wave(f[best * 8], f[best * 8 + 1], resRGB(res).map((c) => c / 255), 0.12, 1.0);
+  Q('inspect');
 }
 // open the inspector on a lineage; cell = the clicked cell's own traits, if there is one
 function showLineage(lin, res, cell) {
@@ -677,6 +690,18 @@ canvas.addEventListener('wheel', (e) => {
   cam.tx = wx - d[0]; cam.ty = wy - d[1];
 }, { passive: false });
 let lastPaint = 0;
+// keep a CPU copy of the drug field in step with the GPU brush (the labels read it)
+function mirrorDrug(x, y, r, amt) {
+  const F = 2, d = sim.drugCPU;
+  for (let fy = Math.max(0, Math.floor((y - r) / F)); fy <= Math.min(sim.fH - 1, Math.ceil((y + r) / F)); fy++)
+    for (let fx = Math.max(0, Math.floor((x - r) / F)); fx <= Math.min(sim.fW - 1, Math.ceil((x + r) / F)); fx++) {
+      const dist = Math.hypot((fx + 0.5) * F - x, (fy + 0.5) * F - y);
+      if (dist > r) continue;
+      const t = Math.min(1, Math.max(0, (dist - r * 0.6) / (r * 0.4))), k = 1 - t * t * (3 - 2 * t);
+      const i = fy * sim.fW + fx;
+      d[i] = amt < 0 ? d[i] * (1 - 0.6 * k) : Math.max(d[i], amt * k);
+    }
+}
 function paint() {
   if (!painting || !pointer.in) return;
   const [x, y] = toWorld(pointer.x, pointer.y);
@@ -687,11 +712,11 @@ function paint() {
     ch.left -= challengeCost(x, y);
     updateChallenge();
   }
-  if (tool === 'drug') sim.queue({ mode: 1, x, y, r: brushR, amt: drugLevel });
-  else if (tool === 'wash') sim.queue({ mode: 2, x, y, r: brushR });
+  if (tool === 'drug') { sim.queue({ mode: 1, x, y, r: brushR, amt: drugLevel }); mirrorDrug(x, y, brushR, drugLevel); Q('paint'); }
+  else if (tool === 'wash') { sim.queue({ mode: 2, x, y, r: brushR }); mirrorDrug(x, y, brushR, -1); }
   else if (tool === 'food') sim.queue({ mode: 3, x, y, r: brushR, amt: 1.2 });
   else if (tool === 'cut') sim.queue({ mode: 4, x, y, r: brushR * 0.5 });
-  else if (tool === 'seed') { const now = performance.now(); if (now - lastPaint > 120) { lastPaint = now; seed(x, y, brushR * 0.4, Math.round(brushR * 2), seedRes); } }
+  else if (tool === 'seed') { const now = performance.now(); if (now - lastPaint > 120) { lastPaint = now; seed(x, y, brushR * 0.4, Math.round(brushR * 2), seedRes); wave(x, y, resRGB(seedRes).map((c) => c / 255), brushR * 0.012, 0.9); } }
 }
 
 addEventListener('keydown', (e) => {
@@ -710,9 +735,18 @@ addEventListener('keydown', (e) => {
   else if (e.key === 'p' || e.key === 'P') snapReq = true;
   else if (e.key === 'v' || e.key === 'V') toggleRec();
   else if (e.key === '?' || e.key === '/') $('help').classList.toggle('hidden');
-  else if (e.key === 'Escape') { closeInspect(); setTool('look'); $('help').classList.add('hidden'); }
+  else if (e.key === 'e' || e.key === 'E') learn?.setLabels(!learn.labels);
+  else if (e.key === 'c' || e.key === 'C') learn?.setCine(!learn.cine);
+  else if (e.key === 'g' || e.key === 'G') learn?.startTour();
+  else if (e.key === 'ArrowRight' && learn?.touring) $('tNext').click();
+  else if (e.key === 'ArrowLeft' && learn?.touring) $('tBack').click();
+  else if (e.key === 'Escape') {
+    if (learn?.touring) { learn.endTour(); return; }
+    if (learn?.cine) { learn.setCine(false); return; }
+    closeInspect(); setTool('look'); $('help').classList.add('hidden');
+  }
 });
-addEventListener('resize', () => { resize(); fit(); });
+addEventListener('resize', () => { if (!sim) return; resize(); fit(); });
 
 // ---------- microscope lens ----------
 let lensOn = false;
@@ -722,7 +756,7 @@ function lensView() {
   const [cx, cy] = toWorld(pointer.x, pointer.y);
   return { cx, cy, zoom: LENS_ZOOM, x: pointer.x * DPR, y: pointer.y * DPR, r: LENS_R * DPR };
 }
-function setLens(on) { lensOn = on; $('lensBtn').classList.toggle('on', on); }
+function setLens(on) { lensOn = on; $('lensBtn').classList.toggle('on', on); if (on) Q('lens'); }
 
 // ---------- overlay: band labels, brush ----------
 function drawOverlay() {
@@ -748,7 +782,8 @@ function drawOverlay() {
     const [ax, ay] = toScreen(g.x, off(3)), [bx, by] = toScreen(g.x, off(8));
     octx.strokeStyle = 'rgba(255,120,160,.75)'; octx.beginPath(); octx.moveTo(ax, ay); octx.lineTo(bx, by); octx.stroke();
   }
-  if (lensOn && pointer.in) {
+  learn?.drawLabels(octx, H < 700 ? 150 : 110);
+  if (lensOn && pointer.in && !learn?.cine) {
     octx.save();
     octx.beginPath(); octx.arc(pointer.x, pointer.y, LENS_R, 0, Math.PI * 2);
     octx.lineWidth = 2; octx.strokeStyle = 'rgba(220,235,245,.55)'; octx.stroke();
@@ -801,6 +836,27 @@ function toggleRec() {
 }
 $('rec').onclick = toggleRec;
 
+// ---------- shockwaves ----------
+let waves = [];
+// world position, rgb 0..1, radius as a fraction of screen height, duration (s)
+function wave(x, y, col, r = 0.5, dur = 1.8) {
+  if (reduceMotion.matches) return;
+  waves.push({ x, y, col, r, dur, t0: performance.now() });
+  if (waves.length > 6) waves.shift();
+}
+function liveWaves(now) {
+  waves = waves.filter((w) => now - w.t0 < w.dur * 1000);
+  return waves.map((w) => {
+    const [sx, sy] = toScreen(w.x, w.y);
+    return { x: sx * DPR, y: sy * DPR, age: (now - w.t0) / (w.dur * 1000), r: w.r * H * DPR, col: w.col };
+  });
+}
+// the checklist sits under whichever right-hand panel is lowest
+function placeQuests() {
+  const st = $('story'), base = !st.classList.contains('hidden') && getComputedStyle(st).display !== 'none' ? st : $('stats');
+  $('quests').style.top = Math.round(base.getBoundingClientRect().bottom + 12) + 'px';
+}
+
 // ---------- main loop ----------
 const reduceMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const perf = { t: 0, frames: 0, steps: 0 };
@@ -829,7 +885,9 @@ function loop(now) {
     }
     perf.t = now; perf.frames = 0; perf.steps = 0;
   }
-  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot, lens: lensView() });
+  learn?.updateCine(now);
+  learn?.updateTour();
+  renderer.draw({ cx: cam.cx, cy: cam.cy, w: W * DPR, h: H * DPR, scale: cam.scale * DPR, time: now / 1000, mode: colorMode, showField: $('showField').checked, hiLin, rot, lens: learn?.cine ? null : lensView(), waves: liveWaves(now), shimmer: !reduceMotion.matches });
   drawOverlay();
   if (recorder.active) { recorder.frame(caption()); $('recT').textContent = `${Math.floor(recorder.elapsed)}s / 30s`; }
   if (snapReq) { recorder.snapshot(snapReq === true ? caption() : snapReq, snapReq === true ? null : plateCrop()); snapReq = false; }
@@ -851,6 +909,9 @@ a11y();
     return;
   }
   resize(); fit(true);
+  learn = createLearn({ sim, cam, toScreen, flyTo, fit: () => fit(), hotspot, day, exp: () => exp, toast, setFollow, W: () => W, H: () => H });
+  $('explainBtn').onclick = () => learn.setLabels(!learn.labels);
+  $('cineBtn').onclick = () => learn.setCine(!learn.cine);
   const DEF = { ...sim.params };
   $('tuneReset').onclick = () => {
     for (const k of ['mu', 'cost', 'swim', 'yieldK']) sim.params[k] = DEF[k];
@@ -872,9 +933,13 @@ a11y();
   running = true; // simulate behind the intro card so the plate is alive
   requestAnimationFrame(loop);
   const go = () => { $('intro').classList.add('gone'); setTimeout(() => $('intro').classList.add('hidden'), 600); };
-  $('start').onclick = go;
+  $('start').onclick = () => {
+    go();
+    if (!learn.toured) setTimeout(() => toast('New here? Take the <b>1-minute tour</b>', '#5ff2d5', 'tourOffer', () => learn.startTour()), 1500);
+  };
+  $('startTour').onclick = () => { go(); setTimeout(() => learn.startTour(), 400); };
   $('startCh').onclick = () => { chLevel = 0; go(); startExperiment(EXPERIMENTS.find((e) => e.id === 'challenge')); };
   if (skipIntro || shared.any) go();
   $('copyLink').onclick = copyLink;
-  window.superbug = { setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
+  window.superbug = { learn, wave, setLevel: (l) => { chLevel = l; }, sim, cam, startExperiment, EXPERIMENTS, setTool, setPaused, fit, get speed() { return speed; }, set speed(v) { speed = v; } };
 })();

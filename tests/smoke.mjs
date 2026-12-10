@@ -64,7 +64,23 @@ try {
   const insp = await page.evaluate(() => !document.getElementById('inspect').classList.contains('hidden') && document.getElementById('iTitle').textContent);
   check('inspector traces a cell', !!insp, insp || 'did not open');
 
-  // 3. challenge: two thin 1000x walls should contain level 1
+  // 3. beginner layer: live labels find things to point at; the tour walks every step; cinematic toggles
+  const notes = await page.evaluate(() => window.superbug.learn.notes().map((n) => n.kind));
+  check('labels find points of interest', notes.length >= 2, notes.join(', '));
+  const steps = await page.evaluate(async () => {
+    const sb = window.superbug; sb.learn.startTour(); let n = 1;
+    while (sb.learn.touring && n < 20) { document.getElementById('tNext').click(); n++; await new Promise((r) => setTimeout(r, 50)); }
+    return n;
+  });
+  check('guided tour runs to the end', steps >= 8 && steps < 20, `${steps - 1} steps`);
+  const cine = await page.evaluate(async () => {
+    const sb = window.superbug; sb.learn.setCine(true); await new Promise((r) => setTimeout(r, 800));
+    const on = document.body.classList.contains('cine') && document.getElementById('cineCap').classList.contains('show');
+    sb.learn.setCine(false); return on && !document.body.classList.contains('cine');
+  });
+  check('cinematic mode toggles with a caption', cine);
+
+  // 4. challenge: two thin 1000x walls should contain level 1
   await page.evaluate(() => { const sb = window.superbug; sb.setLevel(0); sb.startExperiment(sb.EXPERIMENTS.find((e) => e.id === 'challenge')); sb.fit?.(); });
   await sleep(600);
   await page.evaluate(() => { document.querySelector('#toolOpts [data-v="1000"]').click(); const b = document.getElementById('brushR'); b.value = 10; b.oninput({ target: b }); });

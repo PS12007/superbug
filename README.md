@@ -12,6 +12,24 @@ A from-scratch WebGPU recreation of Harvard's [MEGA-plate experiment](https://ww
 
 Nothing about resistance is scripted. Every cell is an individual rod-shaped agent that swims, eats, grows, divides, mutates and dies; resistance appears only because rare mutants survive where their parents can't.
 
+## New here? It explains itself
+
+You don't need to know any biology. The short version: antibiotics kill bacteria, but bacteria sometimes make copying mistakes in their DNA, and very rarely a mistake makes one tougher. Kill all the weak ones and only the tough ones are left. That's how superbugs are made.
+
+- **Guided tour** (`G`, or *New here?* on the start screen): eight steps with a spotlight on each part of the screen, from "this is a petri dish" to "colour = how tough they are".
+- **Live labels** (`E`, the *What's this?* button): callouts pinned to the plate that point at what is happening right now, worked out from the simulation's own numbers: the growth front, a colony stuck at an antibiotic wall, the starving middle, the toughest mutants. They are on by default the first time you visit.
+- **Plain-English panel**: every number has a `?` that says what it means.
+- **Things to try**: a checklist (spot the first mutant, trace a family, paint antibiotic, watch them conquer 1000×...) that teaches one idea each time you tick something off.
+- **Cinematic mode** (`C`): the interface disappears, letterbox bars slide in, and the camera tours the action on its own with captions.
+
+![Live labels on the MEGA-plate](docs/labels.png)
+
+| Cinematic mode |
+|---|
+| ![A growth front pushing into the 100× band, in cinematic mode](docs/cinematic.png) |
+
+New visuals: antibiotic now has a slow, flowing shimmer (brighter where it is stronger), big moments (a new resistance level, a band breakthrough, a challenge won or lost) send a **shockwave** across the screen that bends the image like a lens, and the image has a faint chromatic fringe toward the corners.
+
 ## How it works
 
 Everything runs in WebGPU compute shaders — no libraries, no build step. On the development machine it sustains **~36 million cell updates per second** (≈200 sim steps/s over ~180k cells) at 60 fps, and still ~48 fps with half a million cells on screen; the in-app *How it works* panel (`I`) shows the live numbers for your machine.
@@ -74,6 +92,9 @@ Tested headless: two thin **1000×** walls hold for all 20 days (42% of supply),
 | `Space` | pause |
 | `P` / `V` | save PNG / record a 30 s MP4 clip |
 | `T` | follow the most resistant mutants |
+| `E` | labels: what's happening right now |
+| `C` | cinematic mode |
+| `G` | guided tour |
 | `Z` | microscope lens |
 | `M` | sound on / off |
 | `I` / `?` | how it works / shortcuts |
@@ -112,6 +133,9 @@ PASS  resistance evolves  (level-1 mutants: 60707)
 PASS  lineages are logged  (398 lineages)
 PASS  frame rate  (61 fps)
 PASS  inspector traces a cell  (Lineage #23)
+PASS  labels find points of interest  (wall, starve, wall, starve, mutant)
+PASS  guided tour runs to the end  (8 steps)
+PASS  cinematic mode toggles with a caption
 PASS  challenge: 1000x walls contain the outbreak  (Contained.)
 PASS  no page / shader errors
 ```

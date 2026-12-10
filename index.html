@@ -34,18 +34,18 @@
 
 <aside id="stats">
   <div class="stat big">
-    <label>Highest resistance</label>
+    <label data-explain="How much antibiotic the toughest bacteria can survive (at least 25 of them). 1× is the dose that kills normal bacteria.">Toughest bacteria survive <i class="q">?</i></label>
     <div id="maxres" class="val">—</div>
-    <small id="maxresSub">wild type</small>
+    <small id="maxresSub">normal bacteria</small>
   </div>
   <div class="grid2">
-    <div class="stat"><label>Alive</label><div id="sAlive" class="val">0</div></div>
-    <div class="stat"><label>Growing</label><div id="sGrow" class="val">0</div></div>
-    <div class="stat"><label>Mutant lineages</label><div id="sLin" class="val">0</div></div>
-    <div class="stat"><label>Deaths / step</label><div id="sDeath" class="val">0</div></div>
+    <div class="stat"><label data-explain="Every one of these is simulated individually on your graphics card.">Bacteria alive <i class="q">?</i></label><div id="sAlive" class="val">0</div></div>
+    <div class="stat"><label data-explain="Cells that have food and are getting longer. When one is long enough it splits in two. Cells that ran out of food stop growing.">Growing now <i class="q">?</i></label><div id="sGrow" class="val">0</div></div>
+    <div class="stat"><label data-explain="Each time a mutation makes a cell tougher, it starts a new family. This counts all of them so far.">Mutant families <i class="q">?</i></label><div id="sLin" class="val">0</div></div>
+    <div class="stat"><label data-explain="Cells killed by antibiotic in the latest moment. They flash red on the plate.">Dying now <i class="q">?</i></label><div id="sDeath" class="val">0</div></div>
   </div>
   <div class="chart">
-    <div class="chartHead"><div class="tabs" id="chartTabs"><button data-c="muller" class="on">Lineages</button><button data-c="res">Resistance</button></div><span id="legend"></span></div>
+    <div class="chartHead"><div class="tabs" id="chartTabs"><button data-c="muller" class="on">Families</button><button data-c="res">Toughness</button><i class="q" data-explain="Time runs left to right. Each coloured band is a family of bacteria; its thickness is its share of all bacteria. New mutant families sprout inside the family they came from. Hover to identify one, click to light it up on the plate.">?</i></div><span id="legend"></span></div>
     <canvas id="chart"></canvas>
     <div id="chartTip" class="hidden"></div>
   </div>
@@ -67,6 +67,26 @@
   </div>
 </section>
 <div id="toasts"></div>
+
+<aside id="quests">
+  <button id="qHead"><span>Things to try</span><b id="qCount">0/9</b><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+  <div class="qBarW"><i id="qBar"></i></div>
+  <ul id="qList"></ul>
+  <button id="qReset" class="linkBtn">reset</button>
+</aside>
+
+<div id="tour" class="hidden">
+  <div id="tSpot"></div>
+  <div id="tCard">
+    <div class="tTop"><span class="kicker" id="tStep">1 / 8</span><button id="tSkip">Skip tour</button></div>
+    <h3 id="tTitle"></h3>
+    <p id="tText"></p>
+    <div class="tNav"><div id="tDots"></div><button id="tBack">Back</button><button id="tNext" class="cta">Next</button></div>
+  </div>
+</div>
+
+<div id="letterbox"><i></i><i></i></div>
+<div id="cineCap"><b id="cTitle"></b><span id="cText"></span><em>C or Esc to exit</em></div>
 
 <div id="story" class="hidden">
   <button class="x" id="storyClose" aria-label="Hide">×</button>
@@ -100,6 +120,8 @@
   </div>
   <div class="divider"></div>
   <div class="group">
+    <button id="explainBtn" class="pill hot" data-tip="Label what's happening (E)"><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/><path d="M8.5 9.5h7M8.5 12.5h4"/></svg>What's this?</button>
+    <button id="cineBtn" class="icon" data-tip="Cinematic mode (C)"><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2"/><path d="M16 10l5-3v10l-5-3"/></svg></button>
     <button id="lensBtn" class="icon" data-tip="Microscope lens (Z)"><svg viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/><path d="M8 10.5h5M10.5 8v5"/></svg></button>
     <button id="follow" class="icon" data-tip="Follow the most resistant mutants (T)"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2.2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button>
     <button id="expBtn" class="pill">Experiment <svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
@@ -131,9 +153,11 @@
     <div class="kicker">A WebGPU recreation of the MEGA-plate experiment</div>
     <h2>Watch bacteria <em>outsmart</em> antibiotics.</h2>
     <p>In 2016, Harvard scientists grew <i>E.&nbsp;coli</i> on a 2-foot plate with stripes of ever-stronger antibiotic, up to 1000× the lethal dose. In 11 days, the bacteria evolved their way through every stripe.</p>
+    <p class="eli5"><b>The short version:</b> antibiotics kill bacteria. But when bacteria multiply, they sometimes make copying mistakes in their DNA. Very rarely, a mistake makes one tougher. Kill all the weak ones and only the tough ones are left. That is how <b>superbugs</b> are made, and you can watch it happen here.</p>
     <p>Here every one of up to <b>half a million</b> cells is simulated individually on your GPU: it swims, eats, grows, divides, mutates and dies. Resistance is not programmed in. It has to evolve.</p>
     <div class="legendRow" id="introLegend"></div>
-    <div class="chBtns"><button id="start" class="cta">Start the experiment</button><button id="startCh" class="cta ghost">Play the challenge</button></div>
+    <div class="chBtns"><button id="start" class="cta">Start the experiment</button><button id="startTour" class="cta ghost">New here? 1-minute tour</button></div>
+    <button id="startCh" class="linkBtn introCh">or jump into the challenge: stop an outbreak →</button>
     <div class="hint">Scroll to zoom · drag to pan · paint antibiotic and see what survives</div>
   </div>
 </section>
@@ -174,6 +198,8 @@
       <div><kbd>T</kbd><span>follow the most resistant mutants</span></div><div><kbd>F</kbd><span>fit plate to screen</span></div>
       <div><kbd>P</kbd><span>save image</span></div><div><kbd>V</kbd><span>record / stop clip</span></div>
       <div><kbd>R</kbd><span>restart experiment</span></div><div><kbd>H</kbd><span>hide interface</span></div>
+      <div><kbd>E</kbd><span>labels: what's happening</span></div><div><kbd>C</kbd><span>cinematic mode</span></div>
+      <div><kbd>G</kbd><span>guided tour</span></div>
       <div><kbd>Z</kbd><span>microscope lens</span></div><div><kbd>M</kbd><span>sound on / off</span></div><div><kbd>I</kbd><span>how it works</span></div>
       <div><kbd>Click</kbd><span>a cell (look tool) to trace its ancestry</span></div><div><kbd>Esc</kbd><span>close / back to look</span></div>
     </div>
